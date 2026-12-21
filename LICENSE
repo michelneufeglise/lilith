@@ -1,0 +1,36 @@
+Lilith is two things with two licences: the source code, which is free to use under the MIT
+licence below, and the artwork, which is not.
+
+ARTWORK: ALL RIGHTS RESERVED
+
+The drawings of Lilith and everything made from them are © 2026 Michel Neufeglise, all rights
+reserved. That covers:
+
+  art/                                  the drawings and the expression sheet
+  src/renderer/src/assets/              her face (expressions.png) and the paper's grain
+  resources/icon.png, resources/trayTemplate*.png, build/icon.icns
+                                        the app and menu bar icons
+
+They are included so the app can be built and run as it is. You may not use, copy, modify or
+distribute them in any other work without written permission. To make your own Lilith, draw
+your own and rebuild the assets with `npm run icons` (see scripts/make-charcoal-assets.py).
+
+SOURCE CODE: MIT LICENSE
+
+Copyright (c) 2026 Michel Neufeglise
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software
+(everything in this repository except the artwork listed above) and associated documentation
+files (the "Software"), to deal in the Software without restriction, including without
+limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or
+substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING
+BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

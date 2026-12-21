@@ -1,0 +1,57 @@
+# Packages Lilith as a Mac app and .dmg: npm run dist
+appId: local.lilith.assistant
+productName: Lilith
+copyright: © 2026 Michel Neufeglise
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**
+  - resources/trayTemplate*.png
+  - package.json
+  - "!**/*.map"
+  # Only the macOS builds of the native runtimes.
+  - "!**/onnxruntime-node/bin/napi-v*/linux/**"
+  - "!**/onnxruntime-node/bin/napi-v*/win32/**"
+  - "!**/@img/sharp-wasm32/**"
+# The SDK's native Claude binary and the native modules must live outside app.asar.
+asarUnpack:
+  - node_modules/@anthropic-ai/claude-agent-sdk-darwin-*/**
+  - "**/*.node"
+  - "**/*.dylib"
+  - node_modules/@img/**
+  - node_modules/onnxruntime-node/**
+  - node_modules/@lancedb/**
+npmRebuild: false
+extraResources:
+  # The on-device speech helper (npm run build:stt).
+  - from: native/lilith-stt/.build/release/lilith-stt
+    to: lilith-stt
+mac:
+  category: public.app-category.productivity
+  icon: build/icon.icns
+  target:
+    - target: dmg
+      arch: [arm64]
+  # Ad-hoc signed: fine for your own Mac, no Apple developer account needed.
+  identity: "-"
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  extendInfo:
+    NSMicrophoneUsageDescription: Lilith listens when you click her or press Control-Option-Space.
+    NSSpeechRecognitionUsageDescription: Lilith turns what you say into text on this Mac, without sending audio anywhere.
+    NSAppleEventsUsageDescription: Lilith controls Spotify for you when you ask her to.
+    LSMinimumSystemVersion: "26.0"
+    # She lives in the menu bar; the Dock icon appears while the conversation is open.
+    LSUIElement: true
+dmg:
+  title: Lilith
+  artifactName: Lilith-${version}.dmg
+  contents:
+    - x: 140
+      y: 190
+    - x: 400
+      y: 190
+      type: link
+      path: /Applications
+publish: null

@@ -1,0 +1,153 @@
+import { DEFAULT_SETTINGS, type AppStatus, type AudioChunk, type ChatMessage, type VoiceState, type LilithBridge, type LilithEvent, type Mood } from '@shared/types'
+
+declare global {
+  interface Window {
+    lilith?: LilithBridge
+  }
+}
+
+/**
+ * In Electron the preload script provides window.lilith. In a plain browser
+ * (design preview) we fall back to a mock so the UI can be viewed without the app.
+ */
+export const bridge: LilithBridge = window.lilith ?? createPreviewBridge()
+
+export const isPreview = !window.lilith
+
+function createPreviewBridge(): LilithBridge {
+  const handlers = new Set<(e: LilithEvent) => void>()
+  const emit = (e: LilithEvent) => handlers.forEach((h) => h(e))
+  const params = new URLSearchParams(location.search)
+  let status: AppStatus = {
+    hasApiKey: params.get('setup') !== '1',
+    busy: false,
+    sessionId: 'preview',
+    model: 'claude-opus-5-5',
+    spend: { month: '2026-12', spentUsd: 23.4, budgetUsd: 90 },
+    settings: { ...DEFAULT_SETTINGS, userName: 'Alex' },
+    memory: { facts: 14, episodes: 62, embeddingsOk: true },
+    mcpServers: [{ name: 'filesystem', enabled: false, autoApprove: ['read_text_file'] }],
+    graph: { ok: true, entities: 38, relations: 61, traits: 7, conversations: 12 },
+    voice: { tts: 'ready', stt: 'ready', locales: ['en-GB', 'en-US', 'nl-NL', 'de-DE', 'fr-FR'] }
+  }
+  const history: ChatMessage[] = [
+    { id: 'h1', role: 'user', text: 'Morning. What do I have going on today?', at: Date.now() - 600_000 },
+    {
+      id: 'h2',
+      role: 'lilith',
+      mood: 'happy',
+      text: "Morning, Alex. A light one: your piano lesson at **16:00**, and Sam's birthday is on Saturday, so today is a good day to order that book you mentioned.\n\nWant me to draft a note for her card?",
+      at: Date.now() - 590_000
+    }
+  ]
+  const replies: [Mood, string][] = [
+    ['curious', 'That is an interesting thought. Tell me a bit more about what you have in mind, and I will see what I can find.'],
+    ['playful', 'Consider it noted, though I reserve the right to remind you about it at the least convenient moment.'],
+    ['thinking', 'Let me think that through.\n\n- First, what you already know\n- Then, what is still missing\n\nWe can take it one step at a time.']
+  ]
+  let n = 0
+  const audioHandlers = new Set<(c: AudioChunk) => void>()
+  let heardTimer: ReturnType<typeof setInterval> | undefined
+  let heard = ''
+  let voiceState: VoiceState = { listen: 'off', heard: '', speaking: false, notice: null }
+  /** A soft, syllable-shaped hum standing in for Kokoro in the design preview. */
+  const hum = (text: string): Float32Array => {
+    const rate = 24000
+    const secs = Math.max(0.6, text.split(/\s+/).length * 0.28)
+    const out = new Float32Array(Math.floor(rate * secs))
+    for (let i = 0; i < out.length; i++) {
+      const t = i / rate
+      const syllable = Math.max(0, Math.sin(t * Math.PI * 7)) ** 2
+      out[i] = 0.12 * syllable * (Math.sin(2 * Math.PI * 196 * t) + 0.4 * Math.sin(2 * Math.PI * 392 * t))
+    }
+    return out
+  }
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  return {
+    getStatus: async () => status,
+    getHistory: async () => [...history],
+    async send(text) {
+      const message: ChatMessage = { id: crypto.randomUUID(), role: 'user', text, at: Date.now() }
+      history.push(message)
+      emit({ type: 'user-message', message })
+      const id = crypto.randomUUID()
+      const [mood, reply] = replies[n++ % replies.length]
+      status = { ...status, busy: true }
+      emit({ type: 'status', status })
+      emit({ type: 'turn-start', messageId: id })
+      await sleep(500)
+      emit({ type: 'tool', activity: { id: 't' + id, name: 'memory · recall', status: 'running' } })
+      await sleep(700)
+      emit({ type: 'tool', activity: { id: 't' + id, name: 'memory · recall', status: 'done' } })
+      let out = ''
+      for (const word of reply.split(/(\s+)/)) {
+        out += word
+        emit({ type: 'text-delta', messageId: id, text: out })
+        await sleep(35)
+      }
+      history.push({ id, role: 'lilith', text: reply, mood, at: Date.now() })
+      emit({ type: 'turn-end', messageId: id, text: reply, mood })
+      status = { ...status, busy: false, spend: { ...status.spend, spentUsd: status.spend.spentUsd + 0.03 } }
+      emit({ type: 'status', status })
+      if (text.toLowerCase().includes('file')) {
+        emit({ type: 'approval', request: { id: 'a1', toolName: 'mcp__filesystem__write_file', serverName: 'filesystem', input: { path: '~/Documents/notes.md', content: 'Buy the book for Sam' } } })
+      }
+    },
+    interrupt: async () => undefined,
+    newConversation: async () => {
+      history.length = 0
+      emit({ type: 'history', messages: [] })
+      return status
+    },
+    answerApproval: async () => undefined,
+    setApiKey: async () => (status = { ...status, hasApiKey: true }),
+    clearApiKey: async () => (status = { ...status, hasApiKey: false }),
+    updateSettings: async (patch) => (status = { ...status, settings: { ...status.settings, ...patch } }),
+    openMcpConfig: async () => undefined,
+    openGraph: async () => status,
+    reloadMcpConfig: async () => status,
+    pickAvatar: async () => false,
+    loadAvatar: async () => null,
+    onEvent(handler) {
+      handlers.add(handler)
+      return () => handlers.delete(handler)
+    },
+    async speak(id, text) {
+      await sleep(250)
+      audioHandlers.forEach((h) => h({ id, sampleRate: 24000, samples: hum(text) }))
+      emit({ type: 'tts-done', id })
+    },
+    stopSpeaking: async () => undefined,
+    async listenStart() {
+      const words = 'Remind me to call Sam about the book tomorrow morning'.split(' ')
+      heard = ''
+      let i = 0
+      await sleep(300)
+      heardTimer = setInterval(() => {
+        if (i >= words.length) return clearInterval(heardTimer)
+        heard += (i ? ' ' : '') + words[i++]
+        emit({ type: 'stt-partial', text: heard })
+      }, 260)
+    },
+    async listenStop() {
+      clearInterval(heardTimer)
+      await sleep(200)
+      emit({ type: 'stt-final', text: heard ? heard + '.' : '' })
+    },
+    listenCancel: async () => clearInterval(heardTimer),
+    sendMic: () => undefined,
+    voiceCommand: async (command) => emit({ type: 'voice-command', command }),
+    publishVoiceState: (state) => {
+      voiceState = state
+      emit({ type: 'voice-state', state })
+    },
+    getVoiceState: async () => voiceState,
+    orbMenu: () => undefined,
+    orbPresence: () => undefined,
+    showConversation: async () => undefined,
+    onAudio(handler) {
+      audioHandlers.add(handler)
+      return () => audioHandlers.delete(handler)
+    }
+  }
+}

@@ -1,0 +1,127 @@
+// Lilith's hands on the Mac ("mac" MCP server): open apps and links, and control Spotify.
+// No shell is involved: commands run through execFile with checked arguments.
+
+import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk'
+import { shell } from 'electron'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { z } from 'zod'
+
+const run = promisify(execFile)
+const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }] })
+const fail = (err: unknown) => ({ ...text(err instanceof Error ? err.message : String(err)), isError: true })
+
+export const MAC_TOOL_NAMES = ['open_app', 'open_link', 'spotify'].map((n) => `mcp__mac__${n}`)
+
+const osa = async (script: string): Promise<string> => (await run('osascript', ['-e', script], { timeout: 10_000 })).stdout.trim()
+
+/** spotify:track:…, open.spotify.com/track/… → spotify:track:… */
+export function spotifyUri(input: string): string | null {
+  const s = input.trim()
+  const uri = /^spotify:(track|album|playlist|artist|episode|show):[A-Za-z0-9]{10,40}$/.exec(s)
+  if (uri) return s
+  const url = /^https:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(track|album|playlist|artist|episode|show)\/([A-Za-z0-9]{10,40})/.exec(s)
+  return url ? `spotify:${url[1]}:${url[2]}` : null
+}
+
+async function spotify(action: string, uri?: string, volume?: number, query?: string): Promise<string> {
+  const tell = (cmd: string) => osa(`tell application "Spotify" to ${cmd}`)
+  switch (action) {
+    case 'play':
+      if (uri) {
+        const u = spotifyUri(uri)
+        if (!u) throw new Error('That is not a Spotify link or URI. Find the open.spotify.com link with a web search first.')
+        await run('open', ['-g', '-a', 'Spotify'])
+        await tell(`play track "${u}"`)
+        return `Playing ${u}.`
+      }
+      await tell('play')
+      return 'Playing.'
+    case 'pause':
+      await tell('pause')
+      return 'Paused.'
+    case 'next':
+      await tell('next track')
+      return 'Skipped to the next track.'
+    case 'previous':
+      await tell('previous track')
+      return 'Back to the previous track.'
+    case 'volume': {
+      const v = Math.round(Math.min(100, Math.max(0, volume ?? 50)))
+      await tell(`set sound volume to ${v}`)
+      return `Volume ${v}.`
+    }
+    case 'now_playing': {
+      const out = await osa(
+        'tell application "Spotify" to if player state is playing then return (name of current track) & " by " & (artist of current track) & " (" & (album of current track) & ")" else return "nothing playing"'
+      )
+      return out
+    }
+    case 'search': {
+      if (!query?.trim()) throw new Error('Give something to search for.')
+      await shell.openExternal(`spotify:search:${encodeURIComponent(query.trim())}`)
+      return 'Opened the search in Spotify. Your person can pick a result there.'
+    }
+    default:
+      throw new Error(`Unknown Spotify action ${action}`)
+  }
+}
+
+export function createMacServer() {
+  return createSdkMcpServer({
+    name: 'mac',
+    version: '1.0.0',
+    tools: [
+      tool(
+        'open_app',
+        'Open (or bring to the front) an app on this Mac by name, e.g. "Spotify", "Calendar", "Safari", "Notes".',
+        { name: z.string().min(1).max(60).regex(/^[\p{L}\p{N} .&'()+-]+$/u, 'Plain app name only') },
+        async ({ name }) => {
+          try {
+            await run('open', ['-a', name], { timeout: 10_000 })
+            return text(`Opened ${name}.`)
+          } catch {
+            return fail(`Couldn't find an app called ${name} on this Mac.`)
+          }
+        },
+        { annotations: { title: 'Open an app', readOnlyHint: false, destructiveHint: false } }
+      ),
+      tool(
+        'open_link',
+        'Open a web page (https) in the default browser, or a Spotify link in Spotify.',
+        { url: z.string().url() },
+        async ({ url }) => {
+          try {
+            if (!/^https:\/\//.test(url) && !/^spotify:/.test(url)) throw new Error('Only https and Spotify links can be opened.')
+            await shell.openExternal(url)
+            return text(`Opened ${url}.`)
+          } catch (err) {
+            return fail(err)
+          }
+        },
+        { annotations: { title: 'Open a link', readOnlyHint: false, destructiveHint: false } }
+      ),
+      tool(
+        'spotify',
+        'Control the Spotify app. To play a specific song, album, artist or playlist: find its open.spotify.com link with a web search, then call play with that link as uri. Without uri, play resumes.',
+        {
+          action: z.enum(['play', 'pause', 'next', 'previous', 'volume', 'now_playing', 'search']),
+          uri: z.string().optional().describe('open.spotify.com link or spotify: URI, for play'),
+          volume: z.number().min(0).max(100).optional(),
+          query: z.string().optional().describe('for search: opens Spotify search for this')
+        },
+        async ({ action, uri, volume, query }) => {
+          try {
+            return text(await spotify(action, uri, volume, query))
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err)
+            if (/-1743|not allowed|not authori[sz]ed/i.test(msg)) return fail('macOS blocked control of Spotify. Allow Lilith under System Settings › Privacy & Security › Automation.')
+            if (/-600|isn.t running|Application can.t be found/i.test(msg)) return fail('Spotify is not installed or did not start.')
+            return fail(msg)
+          }
+        },
+        { annotations: { title: 'Control Spotify', readOnlyHint: false, destructiveHint: false } }
+      )
+    ]
+  })
+}

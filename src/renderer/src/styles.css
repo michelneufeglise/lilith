@@ -1,0 +1,821 @@
+:root {
+  /* Charcoal on paper, after the artist's drawing of her. The old names stay so every rule
+     keeps working: night is now the paper, pearl the charcoal, lilac the accent (charcoal),
+     ember a dry red ochre for warnings and spending. */
+  --paper: #ded9d4;
+  --paper-light: #ebe7e2;
+  --charcoal: #121112;
+  --night: var(--paper);
+  --dusk: #d2ccc6;
+  --veil: rgba(18, 17, 18, 0.05);
+  --veil-strong: rgba(18, 17, 18, 0.11);
+  --pearl: #1b1a1b;
+  --mist: #5d5856;
+  --lilac: var(--charcoal);
+  --ember: #9a3b2e;
+  --grain: url('./assets/paper-grain.png');
+
+  --voice: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'New York', ui-serif, Georgia, serif;
+  --ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', system-ui, sans-serif;
+
+  /* Type scale (1.2 minor third from 15px). */
+  --t-xs: 12.5px;
+  --t-sm: 13.5px;
+  --t-base: 15px;
+  --t-voice: 17.5px;
+  --t-lg: 21.6px;
+  --t-xl: 26px;
+
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  /* The paper's own grain, and charcoal dust gathering towards the edges. */
+  background-color: var(--paper);
+  background-image: radial-gradient(130% 95% at 35% 42%, transparent 52%, rgba(18, 17, 18, 0.16) 100%), var(--grain);
+  background-blend-mode: normal, soft-light;
+  color: var(--pearl);
+  font-family: var(--ui);
+  font-size: var(--t-base);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--lilac);
+  outline-offset: 2px;
+}
+
+a {
+  color: var(--lilac);
+}
+
+/* ---------- layout ---------- */
+
+.app {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 420px);
+  grid-template-rows: 56px minmax(0, 1fr);
+  height: 100%;
+}
+
+.topbar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 18px 0 92px; /* room for the macOS window buttons */
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.topbar button,
+.topbar .moon {
+  -webkit-app-region: no-drag;
+}
+
+.wordmark {
+  margin: 0;
+  font-family: var(--voice);
+  font-weight: 400;
+  font-size: var(--t-lg);
+  letter-spacing: 0.04em;
+  color: var(--pearl);
+}
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.preview-flag {
+  font-size: var(--t-xs);
+  color: var(--ember);
+}
+
+/* ---------- presence (the avatar) ---------- */
+
+.presence {
+  position: relative;
+  min-height: 0;
+}
+
+.stage-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  display: block;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.topbar,
+.conversation,
+.mood-label,
+.approval {
+  z-index: 1;
+}
+
+.topbar,
+.conversation {
+  position: relative;
+}
+
+.mood-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 9%;
+  margin: 0;
+  text-align: center;
+  font-family: var(--voice);
+  font-style: italic;
+  font-size: var(--t-voice);
+  color: var(--mist);
+  letter-spacing: 0.06em;
+  transition: color 0.6s ease;
+  pointer-events: none;
+}
+
+/* ---------- conversation column ---------- */
+
+.conversation {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 8px 28px 22px 8px;
+}
+
+.transcript {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 8px 24px 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--veil-strong) transparent;
+  mask-image: linear-gradient(to bottom, transparent 0, #000 36px);
+}
+
+.transcript-empty {
+  display: flex;
+  align-items: flex-end;
+}
+
+.lilith-line {
+  font-family: var(--voice);
+  font-size: var(--t-voice);
+  line-height: 1.62;
+  color: var(--pearl);
+  margin: 0 0 22px;
+  max-width: 34em;
+}
+
+.lilith-line p {
+  margin: 0 0 0.7em;
+}
+
+.lilith-line p:last-child {
+  margin-bottom: 0;
+}
+
+.lilith-line ul,
+.lilith-line ol {
+  margin: 0 0 0.7em;
+  padding-left: 1.2em;
+}
+
+.lilith-line code {
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 0.82em;
+  background: var(--veil);
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+}
+
+.lilith-line pre {
+  background: rgba(235, 231, 226, 0.82);
+  border: 1px solid var(--veil);
+  border-radius: 8px;
+  padding: 10px 12px;
+  overflow-x: auto;
+  font-size: var(--t-sm);
+  line-height: 1.5;
+}
+
+.lilith-line pre code {
+  background: none;
+  padding: 0;
+}
+
+.md-heading {
+  font-weight: 600;
+}
+
+.user-line {
+  font-family: var(--ui);
+  font-size: var(--t-base);
+  line-height: 1.5;
+  color: var(--mist);
+  margin: 0 0 18px;
+  padding-left: 12px;
+  border-left: 1px solid rgba(18, 17, 18, 0.24);
+  white-space: pre-wrap;
+  max-width: 34em;
+}
+
+.tool-line {
+  font-family: var(--ui);
+  font-size: var(--t-xs);
+  color: var(--mist);
+  margin: 0 0 6px !important;
+  opacity: 0.85;
+}
+
+.tool-running::after {
+  content: '…';
+}
+
+.tool-denied {
+  color: var(--ember);
+}
+
+.thinking-dots {
+  height: 1.2em;
+  margin: 0;
+}
+
+.thinking-dots::before {
+  content: '';
+  display: inline-block;
+  width: 36px;
+  height: 6px;
+  background: radial-gradient(circle, var(--lilac) 2px, transparent 2.5px) 0 0 / 12px 6px repeat-x;
+  opacity: 0.7;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+/* ---------- composer ---------- */
+
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  background: rgba(210, 204, 198, 0.55);
+  border: 1px solid var(--veil-strong);
+  border-radius: 16px;
+  padding: 8px 8px 8px 14px;
+  backdrop-filter: blur(18px);
+}
+
+.composer:focus-within {
+  border-color: rgba(18, 17, 18, 0.35);
+}
+
+.composer textarea {
+  flex: 1;
+  resize: none;
+  border: 0;
+  outline: none;
+  background: transparent;
+  line-height: 1.45;
+  padding: 7px 0;
+  max-height: 180px;
+}
+
+.composer textarea::placeholder {
+  color: var(--mist);
+  opacity: 0.8;
+}
+
+.composer-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.icon-button {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 0;
+  background: transparent;
+  color: var(--mist);
+  cursor: pointer;
+}
+
+.icon-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.send-button {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 10px;
+  border: 0;
+  background: var(--lilac);
+  color: var(--paper-light);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.send-button:disabled {
+  background: var(--veil-strong);
+  color: var(--mist);
+  cursor: default;
+}
+
+/* ---------- buttons ---------- */
+
+.quiet-button {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--veil-strong);
+  background: transparent;
+  color: var(--pearl);
+  font-size: var(--t-sm);
+  cursor: pointer;
+}
+
+.quiet-button:hover {
+  background: var(--veil);
+}
+
+.quiet-button.wide {
+  width: 100%;
+  margin-top: 10px;
+}
+
+.ember-button {
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 8px;
+  border: 0;
+  background: var(--ember);
+  color: var(--paper-light);
+  font-weight: 600;
+  font-size: var(--t-sm);
+  cursor: pointer;
+}
+
+.ember-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.button-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+/* ---------- moon spend meter ---------- */
+
+.moon {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--t-sm);
+  color: var(--mist);
+}
+
+.moon-shadow {
+  fill: rgba(18, 17, 18, 0.08);
+}
+
+.moon-lit {
+  fill: var(--pearl);
+}
+
+.moon-low .moon-lit {
+  fill: var(--ember);
+}
+
+/* ---------- approval ---------- */
+
+.approval {
+  position: absolute;
+  left: 50%;
+  bottom: 16%;
+  transform: translateX(-50%);
+  width: min(460px, 88%);
+  background: rgba(229, 224, 219, 0.95);
+  border: 1px solid rgba(154, 59, 46, 0.45);
+  border-radius: 14px;
+  padding: 16px 18px;
+  backdrop-filter: blur(20px);
+  animation: rise 0.35s ease-out;
+}
+
+.approval h2 {
+  margin: 0 0 10px;
+  font-family: var(--voice);
+  font-weight: 400;
+  font-size: var(--t-lg);
+}
+
+.approval-input {
+  margin: 0 0 14px;
+  max-height: 160px;
+  overflow: auto;
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: var(--t-xs);
+  color: var(--mist);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.approval-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 10px);
+  }
+}
+
+/* ---------- errors ---------- */
+
+.error-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(154, 59, 46, 0.1);
+  border: 1px solid rgba(154, 59, 46, 0.35);
+  font-size: var(--t-sm);
+}
+
+.error-line p {
+  margin: 0;
+  flex: 1;
+  line-height: 1.45;
+}
+
+/* ---------- setup ---------- */
+
+.setup {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px 6px 20px 4px;
+}
+
+.setup h2 {
+  font-family: var(--voice);
+  font-weight: 400;
+  font-size: var(--t-xl);
+  margin: 0 0 10px;
+}
+
+.setup p,
+.setup li {
+  font-family: var(--voice);
+  font-size: var(--t-voice);
+  line-height: 1.6;
+  max-width: 30em;
+}
+
+.setup ol {
+  padding-left: 1.3em;
+  margin: 0 0 20px;
+}
+
+.setup li {
+  margin-bottom: 8px;
+}
+
+.key-form {
+  display: flex;
+  gap: 8px;
+}
+
+.key-form input {
+  flex: 1;
+}
+
+.key-form input,
+.field input,
+.field select {
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--veil-strong);
+  background: rgba(244, 241, 237, 0.7);
+  outline: none;
+}
+
+.key-form input:focus,
+.field input:focus,
+.field select:focus {
+  border-color: rgba(18, 17, 18, 0.39);
+}
+
+.hint {
+  font-family: var(--ui) !important;
+  font-size: var(--t-xs) !important;
+  line-height: 1.5 !important;
+  color: var(--mist);
+  margin: 8px 0 0;
+}
+
+.hint.warn {
+  color: var(--ember);
+}
+
+/* ---------- settings ---------- */
+
+.settings {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 380px;
+  overflow-y: auto;
+  padding: 18px 22px 40px;
+  background: rgba(229, 224, 219, 0.97);
+  border-left: 1px solid var(--veil-strong);
+  backdrop-filter: blur(24px);
+  animation: slide 0.25s ease-out;
+  z-index: 10;
+}
+
+@keyframes slide {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.settings-head h2 {
+  margin: 0;
+  font-family: var(--voice);
+  font-weight: 400;
+  font-size: var(--t-lg);
+}
+
+.settings section {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--veil);
+}
+
+.settings h3 {
+  margin: 0 0 10px;
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--pearl);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: var(--t-sm);
+  color: var(--mist);
+}
+
+.segmented {
+  display: flex;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(244, 241, 237, 0.7);
+  border: 1px solid var(--veil);
+}
+
+.segmented button {
+  flex: 1;
+  height: 30px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--mist);
+  font-size: var(--t-sm);
+  cursor: pointer;
+}
+
+.segmented button.on {
+  background: var(--veil-strong);
+  color: var(--pearl);
+}
+
+.stat-line {
+  margin: 0;
+  font-size: var(--t-sm);
+  color: var(--pearl);
+}
+
+.server-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.server-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  font-size: var(--t-sm);
+}
+
+.hint-inline {
+  margin-left: auto;
+  font-size: var(--t-xs);
+  color: var(--mist);
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--veil-strong);
+}
+
+.dot-on {
+  background: var(--lilac);
+  box-shadow: 0 0 8px var(--lilac);
+}
+
+/* ---------- small windows ---------- */
+
+@media (max-width: 860px) {
+  .app {
+    grid-template-columns: 1fr;
+    grid-template-rows: 56px 42vh minmax(0, 1fr);
+  }
+  .conversation {
+    padding: 0 16px 16px;
+  }
+  .settings {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ---------- voice ---------- */
+
+.field select {
+  appearance: none;
+  padding-right: 28px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--mist) 50%), linear-gradient(135deg, var(--mist) 50%, transparent 50%);
+  background-position: calc(100% - 16px) 15px, calc(100% - 11px) 15px;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  color: var(--pearl);
+}
+
+.field input[type='range'] {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  accent-color: var(--lilac);
+}
+
+.field-label {
+  margin: 0 0 6px;
+  font-size: var(--t-sm);
+  color: var(--mist);
+}
+
+.icon-button:not(:disabled):hover {
+  color: var(--pearl);
+  background: var(--veil);
+}
+
+.icon-button:focus-visible {
+  outline: 2px solid var(--lilac);
+  outline-offset: 1px;
+}
+
+/* While she listens, the mic glows and its halo follows your voice. */
+.icon-button.mic-on {
+  color: var(--paper-light);
+  background: var(--lilac);
+  box-shadow: 0 0 0 calc(var(--mic-level, 0) * 10px) rgba(18, 17, 18, 0.2);
+  transition: box-shadow 80ms linear;
+}
+
+.icon-button.mic-finishing {
+  color: var(--lilac);
+  background: var(--veil);
+}
+
+.composer.listening {
+  border-color: rgba(18, 17, 18, 0.39);
+}
+
+.composer.listening textarea {
+  color: var(--pearl);
+}
+
+.composer.listening textarea::placeholder {
+  color: var(--lilac);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon-button.mic-on {
+    box-shadow: none;
+    transition: none;
+  }
+}
+
+/* ---------- the takeover (its own transparent full-screen window) ---------- */
+
+html.orb-mode,
+html.orb-mode body,
+html.orb-mode #root {
+  background: transparent !important;
+  overflow: hidden;
+  user-select: none;
+}
+
+.galaxy-screen {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  display: block;
+}
+
+/* ---------- the side panel (her own window, docked to the right of the screen) ---------- */
+
+/* The same page as the conversation window, narrow: the drawing on top, the conversation
+   on paper below it, the box to talk to her at the bottom. No window buttons to make room
+   for, and a charcoal edge where the panel meets your other windows. */
+html.panel-mode .topbar {
+  padding: 0 14px 0 20px;
+  -webkit-app-region: no-drag;
+}
+
+html.panel-mode body {
+  box-shadow: inset 1px 0 0 var(--veil-strong);
+  background-image: radial-gradient(160% 90% at 50% 30%, transparent 55%, rgba(18, 17, 18, 0.14) 100%), var(--grain);
+}
+
+html.panel-mode .app {
+  /* Her drawing is 378 x 214 (1.766:1): its row fits it, plus room for her mood beneath. */
+  grid-template-rows: 52px calc(95vw / 1.766 + 40px) minmax(0, 1fr);
+}
+
+html.panel-mode .topbar-right {
+  gap: 12px;
+  white-space: nowrap;
+}
+
+html.panel-mode .presence {
+  cursor: pointer;
+}
+
+html.panel-mode .mood-label {
+  bottom: 2px;
+}
