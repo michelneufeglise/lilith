@@ -28,6 +28,8 @@ The full conversation window, from the menu bar:
 
 ## Set up
 
+**Just want to try her?** Download the .dmg from the [latest release](https://github.com/michelneufeglise/lilith/releases/latest), drag Lilith to Applications, and see the release notes for opening an app that isn't notarized. You still need an API key (step 3), and Ollama and Neo4j for memory and the graph (steps 2 and 4). To build her yourself, follow all the steps.
+
 ### What you need
 
 - A Mac with Apple silicon on **macOS 26** or later (her listening uses Apple's SpeechAnalyzer, new in macOS 26).
@@ -106,7 +108,7 @@ Or install her as an app:
 npm run dist
 ```
 
-Open `dist/Lilith-0.1.0.dmg` and drag Lilith to Applications. She is ad-hoc signed (no Apple developer account), so the first time, right-click Lilith › Open, or allow her in System Settings › Privacy & Security.
+Open `dist/Lilith-0.1.0.dmg` and drag Lilith to Applications. She is ad-hoc signed (no Apple developer account), so macOS blocks her the first time: open her once, then click Open Anyway in System Settings › Privacy & Security.
 
 ### 6. First launch
 
