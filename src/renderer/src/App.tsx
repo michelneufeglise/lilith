@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
-import type { AppStatus, ApprovalRequest, ChatMessage, Mood, ToolActivity, VoiceState } from '@shared/types'
+import { useCallback, useEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react'
+import type { AppStatus, ApprovalRequest, Attachment, ChatMessage, Mood, ToolActivity, VoiceState } from '@shared/types'
 import { bridge, isPreview } from './bridge'
 import { ApprovalPrompt } from './components/ApprovalPrompt'
 import { Composer } from './components/Composer'
 import { MoonMeter } from './components/MoonMeter'
+import { ProjectsMenu } from './components/ProjectsMenu'
 import { SettingsPanel } from './components/SettingsPanel'
 import { SetupGuide } from './components/SetupGuide'
 import { Stage } from './components/Stage'
@@ -30,6 +31,8 @@ export function App({ panel = false }: { panel?: boolean }) {
   const [pulse, setPulse] = useState(0)
   const [avatarVersion, setAvatarVersion] = useState(0)
   const [voice, setVoice] = useState<VoiceState>({ listen: 'off', heard: '', speaking: false, notice: null })
+  const [files, setFiles] = useState<Attachment[]>([])
+  const [dragging, setDragging] = useState(false)
   const liveRef = useRef(live)
   liveRef.current = live
   const hostRef = useRef<VoiceHost | null>(null)
@@ -74,7 +77,7 @@ export function App({ panel = false }: { panel?: boolean }) {
         case 'turn-end':
           setLive(null)
           setMood(event.mood)
-          if (event.text) setMessages((m) => [...m, { id: event.messageId, role: 'lilith', text: event.text, mood: event.mood, at: Date.now() }])
+          if (event.text) setMessages((m) => [...m, { id: event.messageId, role: 'lilith', text: event.text, mood: event.mood, at: Date.now(), stopped: event.stopped }])
           setApprovals([])
           break
         case 'approval':
@@ -111,13 +114,43 @@ export function App({ panel = false }: { panel?: boolean }) {
     }
   }, [panel])
 
-  const send = useCallback((text: string) => {
-    setError(null)
-    bridge.send(text).catch((err: unknown) => {
-      setError(cleanError(err instanceof Error ? err.message : String(err)))
-      setLive(null)
-    })
+  const send = useCallback(
+    (text: string) => {
+      setError(null)
+      const paths = files.map((f) => f.path)
+      setFiles([])
+      bridge.send(text, paths).catch((err: unknown) => {
+        setError(cleanError(err instanceof Error ? err.message : String(err)))
+        setLive(null)
+      })
+    },
+    [files]
+  )
+
+  const addFiles = useCallback((more: Attachment[]) => {
+    setFiles((current) => [...current, ...more.filter((f) => !current.some((c) => c.path === f.path))])
   }, [])
+
+  const attach = useCallback(() => {
+    bridge.pickFiles().then(addFiles, (err: unknown) => setError(cleanError(err instanceof Error ? err.message : String(err))))
+  }, [addFiles])
+
+  // Drop files anywhere on her to attach them.
+  const onDragOver = (e: DragEvent) => {
+    if (!e.dataTransfer.types.includes('Files')) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'copy'
+    setDragging(true)
+  }
+  const onDrop = (e: DragEvent) => {
+    if (!e.dataTransfer.files.length) return
+    e.preventDefault()
+    setDragging(false)
+    const dropped = Array.from(e.dataTransfer.files)
+      .map((file) => ({ name: file.name, path: bridge.filePath(file) }))
+      .filter((f) => f.path)
+    addFiles(dropped)
+  }
 
   const toggleMic = useCallback(() => {
     if (!liveRef.current) void bridge.voiceCommand({ type: 'toggle' })
@@ -171,11 +204,19 @@ export function App({ panel = false }: { panel?: boolean }) {
   }
 
   return (
-    <div className={`app ${settingsOpen ? 'with-settings' : ''}`}>
+    <div
+      className={`app ${settingsOpen ? 'with-settings' : ''} ${dragging ? 'dragging' : ''}`}
+      onDragOver={asleep ? undefined : onDragOver}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target || !e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false)
+      }}
+      onDrop={asleep ? undefined : onDrop}
+    >
       <header className="topbar">
         <h1 className="wordmark">Lilith</h1>
         <div className="topbar-right">
           {isPreview && <span className="preview-flag">Design preview</span>}
+          <ProjectsMenu status={status} disabled={asleep} onStatus={setStatus} onError={(m) => setError(cleanError(m))} />
           <MoonMeter spend={status.spend} />
           <button className="quiet-button" onClick={() => setSettingsOpen((o) => !o)} aria-expanded={settingsOpen}>
             Settings
@@ -212,7 +253,11 @@ export function App({ panel = false }: { panel?: boolean }) {
         )}
         <Composer
           busy={!!live}
+          speaking={speaking}
           disabled={asleep}
+          files={files}
+          onAttach={attach}
+          onRemoveFile={(path) => setFiles((f) => f.filter((x) => x.path !== path))}
           onSend={send}
           onStop={() => {
             void bridge.voiceCommand({ type: 'stop-speaking' })

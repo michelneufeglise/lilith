@@ -1,6 +1,7 @@
 import { BrowserWindow, Menu, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, screen, session, shell, type MenuItemConstructorOptions } from 'electron'
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import type { AppStatus, GraphStatus, LilithEvent, MemoryStats, Presence, Settings, VoiceCommand, VoiceState } from '@shared/types'
 import { Brain, MODEL } from './brain'
@@ -11,7 +12,7 @@ import { embeddingsAvailable } from './memory/embeddings'
 import { MemoryStore } from './memory/store'
 import { dimMusic, restoreMusicNow } from './mac/dim-music'
 import { Voice } from './voice'
-import { clearApiKey, getSpend, loadApiKey, loadHistory, loadSettings, pathIn, readJson, saveApiKey, saveSettings, writeJson } from './store'
+import { clearApiKey, getSpend, loadApiKey, loadHistory, loadProjects, loadSettings, pathIn, readJson, saveApiKey, saveProjects, saveSettings, writeJson } from './store'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 
@@ -148,7 +149,9 @@ function status(): AppStatus {
     memory: memoryStats,
     mcpServers: brain.mcpStatus.status,
     voice: voice.status,
-    graph: graphStatus
+    graph: graphStatus,
+    projects: loadProjects().projects,
+    activeProjectId: loadProjects().activeId
   }
 }
 
@@ -422,7 +425,49 @@ function registerIpc(): void {
     return status()
   })
   ipcMain.handle('lilith:getHistory', () => loadHistory())
-  ipcMain.handle('lilith:send', (_e, text: string) => brain.send(String(text)))
+  ipcMain.handle('lilith:send', (_e, text: string, files?: unknown) =>
+    brain.send(String(text), Array.isArray(files) ? files.filter((f): f is string => typeof f === 'string') : [])
+  )
+  ipcMain.handle('lilith:pickFiles', async (e) => {
+    const win = BrowserWindow.fromWebContents(e.sender)
+    const options = { title: 'Attach files for Lilith', properties: ['openFile', 'multiSelections'] as Array<'openFile' | 'multiSelections'> }
+    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+    return result.canceled ? [] : result.filePaths.map((path) => ({ name: basename(path), path }))
+  })
+  ipcMain.handle('lilith:addProject', async (e) => {
+    const win = BrowserWindow.fromWebContents(e.sender)
+    const options = { title: 'Choose a project folder to work on with Lilith', buttonLabel: 'Work on this folder', properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'> }
+    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+    const path = result.filePaths[0]
+    if (result.canceled || !path) return status()
+    const state = loadProjects()
+    let project = state.projects.find((p) => p.path === path)
+    if (!project) {
+      project = { id: randomUUID().slice(0, 8), name: basename(path) || path, path }
+      state.projects.push(project)
+    }
+    if (state.activeId !== project.id) {
+      saveProjects({ ...state, activeId: project.id })
+      await brain.projectChanged()
+    } else saveProjects(state)
+    return status()
+  })
+  ipcMain.handle('lilith:switchProject', async (_e, id: unknown) => {
+    const state = loadProjects()
+    const next = typeof id === 'string' && state.projects.some((p) => p.id === id) ? id : null
+    if (next !== state.activeId) {
+      saveProjects({ ...state, activeId: next })
+      await brain.projectChanged()
+    }
+    return status()
+  })
+  ipcMain.handle('lilith:removeProject', async (_e, id: unknown) => {
+    const state = loadProjects()
+    const wasActive = state.activeId === id
+    saveProjects({ projects: state.projects.filter((p) => p.id !== id), activeId: wasActive ? null : state.activeId })
+    if (wasActive) await brain.projectChanged()
+    return status()
+  })
   ipcMain.handle('lilith:interrupt', () => brain.interrupt())
   ipcMain.handle('lilith:newConversation', async () => {
     await brain.newConversation()
@@ -595,7 +640,7 @@ app.whenReady().then(async () => {
       })
     if (SMOKE_VOICE) setTimeout(() => voice.speak('smoke-1', SMOKE_VOICE), 1000)
     else
-      setTimeout(() => brain.send(SMOKE).catch((err: unknown) => {
+      setTimeout(() => brain.send(SMOKE, process.env.LILITH_SMOKE_FILES?.split(":").filter(Boolean)).catch((err: unknown) => {
         console.log('[smoke:send-error]', err instanceof Error ? err.message : String(err))
         app.quit()
       }), 2500)

@@ -12,7 +12,12 @@ function describeTool(name: string): string {
     web_search: 'Searched the web',
     WebFetch: 'Read a web page',
     web_fetch: 'Read a web page',
-    ToolSearch: 'Looked for the right tool'
+    ToolSearch: 'Looked for the right tool',
+    Read: 'Read a file',
+    Glob: 'Looked through the folder',
+    Grep: 'Searched the files',
+    Write: 'Wrote a file',
+    Edit: 'Changed a file'
   }
   return known[name] ?? `Used ${name}`
 }
@@ -41,12 +46,22 @@ export function Transcript({ messages, live, thinking }: Props) {
     <div className="transcript" role="log" aria-live="polite">
       {messages.map((m) =>
         m.role === 'user' ? (
-          <p key={m.id} className="user-line">
-            {m.text}
-          </p>
+          <div key={m.id} className="user-line">
+            <p>{m.text}</p>
+            {m.attachments && m.attachments.length > 0 && (
+              <ul className="attachments sent">
+                {m.attachments.map((a) => (
+                  <li key={a.path} className="attachment-chip" title={a.path}>
+                    <span>{a.name}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         ) : (
           <div key={m.id} className="lilith-line">
             <Markdown text={m.text} />
+            {m.stopped && <p className="stopped-note">You stopped her here.</p>}
           </div>
         )
       )}

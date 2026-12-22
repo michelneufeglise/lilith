@@ -7,7 +7,9 @@
 
 import { query, type Options, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { randomUUID } from 'node:crypto'
-import type { ApprovalRequest, LilithEvent, Mood } from '@shared/types'
+import { statSync } from 'node:fs'
+import { basename, isAbsolute, resolve, sep } from 'node:path'
+import type { ApprovalRequest, Attachment, LilithEvent, Mood, Project } from '@shared/types'
 import { claudeExecutable, isolatedEnv, workspaceDir } from './claude-env'
 import type { KnowledgeGraph } from './graph/graph'
 import type { Reflector } from './graph/reflect'
@@ -18,11 +20,13 @@ import { MEMORY_TOOL_NAMES, createMemoryServer } from './memory/tools'
 import type { MemoryStore } from './memory/store'
 import { buildPersona, buildTurnContext, parseMood } from './persona'
 import {
+  activeProject,
   addSpend,
   appendHistory,
   clearHistory,
   getSpend,
   loadApiKey,
+  loadHistory,
   loadSessionState,
   loadSettings,
   saveSessionState
@@ -33,6 +37,20 @@ export const MODEL = 'claude-opus-5-5'
 /** Built-in tools Lilith gets. Everything else comes from MCP servers. */
 const BUILTIN_TOOLS = ['WebSearch', 'WebFetch', 'ToolSearch']
 const AUTO_APPROVED_BUILTINS = ['WebSearch', 'WebFetch', 'ToolSearch']
+/** For files you attach, and for looking around in a project: free inside the project, asked outside it. */
+const FILE_READ_TOOLS = ['Read', 'Glob', 'Grep']
+/** Only in a project: changing files, which you approve one by one. */
+const FILE_WRITE_TOOLS = ['Write', 'Edit']
+/** The most she is handed at once, and the largest file. */
+const MAX_ATTACHMENTS = 10
+const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024
+
+/** Whether `path` is `dir` or inside it. */
+const inside = (path: string, dir: string): boolean => {
+  const p = resolve(path)
+  const d = resolve(dir)
+  return p === d || p.startsWith(d.endsWith(sep) ? d : d + sep)
+}
 
 /** Minimal async queue feeding user messages into the streaming-input session. */
 class InputQueue implements AsyncIterable<SDKUserMessage> {
@@ -69,6 +87,8 @@ interface Turn {
   raw: string
   toolNames: Map<string, string>
   errored: boolean
+  /** You pressed Stop: end quietly and keep what she wrote so far. */
+  stopped: boolean
 }
 
 export class Brain {
@@ -82,6 +102,10 @@ export class Brain {
   private generation = 0
   /** Lilith's current character from the knowledge graph, baked into each new session's prompt. */
   private character = ''
+  /** Files you attached in this conversation: she may read these without asking. */
+  private attached = new Set<string>()
+  /** The project the running session works in (its folder is the session's working directory). */
+  private project: Project | null = null
 
   constructor(
     private readonly memory: MemoryStore,
@@ -121,7 +145,19 @@ export class Brain {
     this.q?.close()
     this.q = null
     this.input = null
-    if (this.turn) this.finishTurn('Interrupted.', 'neutral')
+    if (this.turn) {
+      this.turn.stopped = true
+      this.finishTurn(parseMood(this.turn.raw).body, 'neutral')
+    }
+  }
+
+  /** Switch conversations when the active project changes: the next message starts or resumes that project's. */
+  async projectChanged(): Promise<void> {
+    await this.stop()
+    this.sessionId = null
+    this.attached = attachmentsIn(loadHistory())
+    this.emit({ type: 'history', messages: loadHistory() })
+    this.onStatusChange()
   }
 
   async newConversation(): Promise<void> {
@@ -130,6 +166,7 @@ export class Brain {
     const ended = this.sessionId ?? loadSessionState().sessionId
     if (ended) this.reflector.enqueue(ended)
     this.sessionId = null
+    this.attached = new Set()
     saveSessionState({ sessionId: null, lastActiveAt: 0 })
     clearHistory()
     this.emit({ type: 'history', messages: [] })
@@ -143,8 +180,18 @@ export class Brain {
     this.onStatusChange()
   }
 
+  /** Stop: she stops writing, keeps what she has written and ends the turn without an error. */
   async interrupt(): Promise<void> {
-    if (this.q && this.turn) await this.q.interrupt().catch(() => undefined)
+    const turn = this.turn
+    if (!turn) return
+    turn.stopped = true
+    for (const resolve of this.approvals.values()) resolve(false)
+    this.approvals.clear()
+    if (this.q) await this.q.interrupt().catch(() => undefined)
+    // If the session doesn't confirm in time, end the turn ourselves.
+    setTimeout(() => {
+      if (this.turn === turn) this.finishTurn(parseMood(turn.raw).body, parseMood(turn.raw).mood)
+    }, 3000)
   }
 
   answerApproval(id: string, allow: boolean): void {
@@ -152,8 +199,9 @@ export class Brain {
     this.approvals.delete(id)
   }
 
-  async send(text: string): Promise<void> {
-    const userText = text.trim()
+  async send(text: string, files: string[] = []): Promise<void> {
+    const attachments = checkAttachments(files)
+    const userText = text.trim() || (attachments.length ? 'Have a look at this.' : '')
     if (!userText) return
     if (this.turn) throw new Error('Lilith is still answering. Wait a moment or press stop.')
 
@@ -173,10 +221,11 @@ export class Brain {
     }
 
     const messageId = randomUUID()
-    const userMessage = { id: randomUUID(), role: 'user' as const, text: userText, at: Date.now() }
+    const userMessage = { id: randomUUID(), role: 'user' as const, text: userText, at: Date.now(), ...(attachments.length ? { attachments } : {}) }
     appendHistory(userMessage)
     this.emit({ type: 'user-message', message: userMessage })
-    this.turn = { messageId, userText, raw: '', toolNames: new Map(), errored: false }
+    this.turn = { messageId, userText, raw: '', toolNames: new Map(), errored: false, stopped: false }
+    for (const a of attachments) this.attached.add(resolve(a.path))
     this.emit({ type: 'turn-start', messageId })
     this.onStatusChange()
 
@@ -189,7 +238,7 @@ export class Brain {
       this.input!.push({
         type: 'user',
         parent_tool_use_id: null,
-        message: { role: 'user', content: `${context}\n\n${userText}` }
+        message: { role: 'user', content: `${context}\n\n${userText}${attachmentNote(attachments)}` }
       })
       saveSessionState({ sessionId: this.sessionId, lastActiveAt: Date.now() })
     } catch (err) {
@@ -232,16 +281,21 @@ export class Brain {
 
     this.input = new InputQueue()
     this.lastCostTotal = 0
+    this.project = activeProject()
+    if (this.project && !isDirectory(this.project.path)) {
+      throw new Error(`The project folder ${this.project.path} is gone. Pick it again, or switch to another project.`)
+    }
+    if (this.attached.size === 0) this.attached = attachmentsIn(loadHistory())
     const options: Options = {
       model: MODEL,
       effort: settings.effort,
       thinking: { type: 'adaptive' },
-      systemPrompt: buildPersona(settings.userName, this.character),
-      cwd: workspaceDir(),
+      systemPrompt: buildPersona(settings.userName, this.character, this.project),
+      cwd: this.project?.path ?? workspaceDir(),
       env: isolatedEnv(apiKey),
       ...claudeExecutable(),
       settingSources: [],
-      tools: BUILTIN_TOOLS,
+      tools: [...BUILTIN_TOOLS, ...FILE_READ_TOOLS, ...(this.project ? FILE_WRITE_TOOLS : [])],
       allowedTools: [...AUTO_APPROVED_BUILTINS, ...MEMORY_TOOL_NAMES, ...GRAPH_TOOL_NAMES, ...MAC_TOOL_NAMES, ...this.mcp.autoApproved],
       mcpServers: {
         ...this.mcp.servers,
@@ -260,8 +314,19 @@ export class Brain {
     void this.consume(this.q, generation)
   }
 
+  /** Reading files you attached, or anything in the project or her own workspace, needs no approval. */
+  private mayRead(toolName: string, input: Record<string, unknown>): boolean {
+    if (!FILE_READ_TOOLS.includes(toolName)) return false
+    const raw = typeof input.file_path === 'string' ? input.file_path : typeof input.path === 'string' ? input.path : null
+    const base = this.project?.path ?? workspaceDir()
+    if (raw === null) return true // Glob and Grep default to the working folder
+    const path = isAbsolute(raw) ? resolve(raw) : resolve(base, raw)
+    return this.attached.has(path) || inside(path, base) || inside(path, workspaceDir())
+  }
+
   private async askApproval(toolName: string, input: Record<string, unknown>, signal: AbortSignal, serverName?: string) {
     if (serverName && this.mcp.trustedServers.includes(serverName)) return { behavior: 'allow' as const, updatedInput: input }
+    if (this.mayRead(toolName, input)) return { behavior: 'allow' as const, updatedInput: input }
     const request: ApprovalRequest = { id: randomUUID(), toolName, serverName, input }
     this.emit({ type: 'approval', request })
     const allow = await new Promise<boolean>((resolve) => {
@@ -282,7 +347,7 @@ export class Brain {
       }
     } catch (err) {
       if (generation !== this.generation) return
-      this.emit({ type: 'error', message: friendlyError(err) })
+      if (!this.turn?.stopped) this.emit({ type: 'error', message: friendlyError(err) })
     }
     if (generation === this.generation) {
       // Session ended on its own (error or budget); the next send starts a new process.
@@ -317,6 +382,7 @@ export class Brain {
 
       case 'assistant': {
         if (!this.turn || msg.parent_tool_use_id) return
+        if (msg.error && this.turn.stopped) return
         if (msg.error) {
           this.turn.errored = true
           this.emit({ type: 'error', message: friendlyError(API_ERRORS[msg.error] ?? textOf(msg.message.content) ?? msg.error) })
@@ -351,6 +417,11 @@ export class Brain {
           addSpend(msg.total_cost_usd - this.lastCostTotal)
           this.lastCostTotal = msg.total_cost_usd
         }
+        if (this.turn?.stopped) {
+          const { mood, body } = parseMood(this.turn.raw)
+          this.finishTurn(body, mood)
+          return
+        }
         const alreadyReported = this.turn?.errored ?? false
         if (msg.subtype !== 'success') {
           const reason =
@@ -381,15 +452,54 @@ export class Brain {
     if (!turn) return
     this.turn = null
     const text = body.trim()
+    const stopped = turn.stopped || undefined
     if (text) {
-      appendHistory({ id: turn.messageId, role: 'lilith', text, mood, at: Date.now() })
+      appendHistory({ id: turn.messageId, role: 'lilith', text, mood, at: Date.now(), stopped })
       const sessionId = this.sessionId
       if (sessionId) void this.memory.recordEpisode(sessionId, turn.userText, text).catch(() => undefined)
     }
     saveSessionState({ sessionId: this.sessionId, lastActiveAt: Date.now() })
-    this.emit({ type: 'turn-end', messageId: turn.messageId, text, mood })
+    this.emit({ type: 'turn-end', messageId: turn.messageId, text, mood, stopped })
     this.onStatusChange()
   }
+}
+
+const isDirectory = (path: string): boolean => {
+  try {
+    return statSync(path).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+/** Checks the files you attached: they must exist, be files, and not be huge. */
+function checkAttachments(files: string[]): Attachment[] {
+  if (!Array.isArray(files)) return []
+  if (files.length > MAX_ATTACHMENTS) throw new Error(`Attach at most ${MAX_ATTACHMENTS} files at a time.`)
+  return files.map((f) => {
+    const path = resolve(String(f))
+    let size: number
+    try {
+      const st = statSync(path)
+      if (!st.isFile()) throw new Error()
+      size = st.size
+    } catch {
+      throw new Error(`Can't attach ${basename(path)}: it isn't a file Lilith can open.`)
+    }
+    if (size > MAX_ATTACHMENT_BYTES) throw new Error(`${basename(path)} is too big to attach (the limit is 50 MB).`)
+    return { name: basename(path), path }
+  })
+}
+
+/** Tells her about the files on a message. */
+function attachmentNote(attachments: Attachment[]): string {
+  if (!attachments.length) return ''
+  return `\n\n<attachments>\nYour person attached these files. Read them with the Read tool (it handles text, code, images and PDFs) before you answer about them:\n${attachments.map((a) => `- ${a.path}`).join('\n')}\n</attachments>`
+}
+
+/** The files attached earlier in a conversation, so she can read them again without asking. */
+function attachmentsIn(history: { attachments?: Attachment[] }[]): Set<string> {
+  return new Set(history.flatMap((m) => m.attachments ?? []).map((a) => resolve(a.path)))
 }
 
 const API_ERRORS: Record<string, string> = {

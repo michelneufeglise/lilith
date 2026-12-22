@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { AudioChunk, LilithBridge, LilithEvent } from '@shared/types'
 
 const invoke = (channel: string, ...args: unknown[]) => ipcRenderer.invoke(`lilith:${channel}`, ...args)
@@ -6,7 +6,12 @@ const invoke = (channel: string, ...args: unknown[]) => ipcRenderer.invoke(`lili
 const bridge: LilithBridge = {
   getStatus: () => invoke('getStatus'),
   getHistory: () => invoke('getHistory'),
-  send: (text) => invoke('send', text),
+  send: (text, files) => invoke('send', text, files ?? []),
+  pickFiles: () => invoke('pickFiles'),
+  filePath: (file) => webUtils.getPathForFile(file),
+  addProject: () => invoke('addProject'),
+  switchProject: (id) => invoke('switchProject', id),
+  removeProject: (id) => invoke('removeProject', id),
   interrupt: () => invoke('interrupt'),
   newConversation: () => invoke('newConversation'),
   answerApproval: (id, allow) => invoke('answerApproval', id, allow),

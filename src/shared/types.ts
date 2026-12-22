@@ -130,6 +130,23 @@ export interface ChatMessage {
   text: string
   mood?: Mood
   at: number
+  /** Files you attached to this message. */
+  attachments?: Attachment[]
+  /** You stopped her before she finished this reply. */
+  stopped?: boolean
+}
+
+/** A file on your Mac attached to a message; she reads it with her Read tool. */
+export interface Attachment {
+  name: string
+  path: string
+}
+
+/** A folder you and Lilith work in together. Each project keeps its own conversation. */
+export interface Project {
+  id: string
+  name: string
+  path: string
 }
 
 export interface ToolActivity {
@@ -190,6 +207,9 @@ export interface AppStatus {
   mcpServers: McpServerStatus[]
   voice: VoiceStatus
   graph: GraphStatus
+  projects: Project[]
+  /** The project you are working on now, or null when it's just the two of you. */
+  activeProjectId: string | null
 }
 
 /** Events pushed from main to the renderer. */
@@ -197,7 +217,7 @@ export type LilithEvent =
   | { type: 'status'; status: AppStatus }
   | { type: 'turn-start'; messageId: string }
   | { type: 'text-delta'; messageId: string; text: string }
-  | { type: 'turn-end'; messageId: string; text: string; mood: Mood }
+  | { type: 'turn-end'; messageId: string; text: string; mood: Mood; stopped?: boolean }
   | { type: 'tool'; activity: ToolActivity }
   | { type: 'approval'; request: ApprovalRequest }
   | { type: 'error'; message: string }
@@ -226,8 +246,20 @@ export interface AudioChunk {
 export interface LilithBridge {
   getStatus(): Promise<AppStatus>
   getHistory(): Promise<ChatMessage[]>
-  send(text: string): Promise<void>
+  /** Sends a message, with files from your Mac (absolute paths) for her to read. */
+  send(text: string, files?: string[]): Promise<void>
+  /** Stops her current reply; what she wrote so far is kept. */
   interrupt(): Promise<void>
+  /** Opens a file picker; resolves to the files you chose. */
+  pickFiles(): Promise<Attachment[]>
+  /** The path on disk of a file dropped onto the window. */
+  filePath(file: File): string
+  /** Opens a folder picker and makes that folder a project (and the active one). */
+  addProject(): Promise<AppStatus>
+  /** Switch to a project, or to null for just the two of you. */
+  switchProject(id: string | null): Promise<AppStatus>
+  /** Forgets a project (its folder is left alone). */
+  removeProject(id: string): Promise<AppStatus>
   newConversation(): Promise<AppStatus>
   answerApproval(id: string, allow: boolean): Promise<void>
   setApiKey(key: string): Promise<AppStatus>

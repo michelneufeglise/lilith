@@ -85,6 +85,8 @@ export class VoiceHost {
         break
       case 'stop-speaking':
         speaker.stop()
+        // And don't pick up again with the rest of a reply that is still coming in.
+        this.speech = { on: false, spoken: 0 }
         break
       case 'say':
         speaker.stop()

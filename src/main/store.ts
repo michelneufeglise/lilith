@@ -1,7 +1,7 @@
 import { app, safeStorage } from 'electron'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DEFAULT_SETTINGS, type ChatMessage, type Settings, type SpendInfo } from '@shared/types'
+import { DEFAULT_SETTINGS, type ChatMessage, type Project, type Settings, type SpendInfo } from '@shared/types'
 
 /** Everything Lilith keeps lives under ~/Library/Application Support/Lilith. */
 export const dataDir = (): string => {
@@ -60,6 +60,34 @@ export function clearApiKey(): void {
   rmSync(pathIn(KEY_FILE), { force: true })
 }
 
+// ---------- projects: folders you work in together, each with its own conversation ----------
+
+interface ProjectsState {
+  projects: Project[]
+  activeId: string | null
+}
+
+export function loadProjects(): ProjectsState {
+  const state = readJson<ProjectsState>('projects.json', { projects: [], activeId: null })
+  if (state.activeId && !state.projects.some((p) => p.id === state.activeId)) state.activeId = null
+  return state
+}
+
+export function saveProjects(state: ProjectsState): void {
+  writeJson('projects.json', state)
+}
+
+export function activeProject(): Project | null {
+  const { projects, activeId } = loadProjects()
+  return projects.find((p) => p.id === activeId) ?? null
+}
+
+/** The conversation's files: the plain ones when it's just the two of you, or the project's own. */
+const conversationFile = (base: string): string => {
+  const project = activeProject()
+  return project ? `${base}-${project.id}.json` : `${base}.json`
+}
+
 // ---------- session state ----------
 
 interface SessionState {
@@ -68,11 +96,11 @@ interface SessionState {
 }
 
 export function loadSessionState(): SessionState {
-  return readJson<SessionState>('session.json', { sessionId: null, lastActiveAt: 0 })
+  return readJson<SessionState>(conversationFile('session'), { sessionId: null, lastActiveAt: 0 })
 }
 
 export function saveSessionState(state: SessionState): void {
-  writeJson('session.json', state)
+  writeJson(conversationFile('session'), state)
 }
 
 // ---------- spend ledger (estimated, from the SDK's total_cost_usd) ----------
@@ -98,15 +126,15 @@ export function addSpend(usd: number): void {
 const HISTORY_LIMIT = 200
 
 export function loadHistory(): ChatMessage[] {
-  return readJson<ChatMessage[]>('history.json', [])
+  return readJson<ChatMessage[]>(conversationFile('history'), [])
 }
 
 export function appendHistory(message: ChatMessage): void {
   const history = loadHistory()
   history.push(message)
-  writeJson('history.json', history.slice(-HISTORY_LIMIT))
+  writeJson(conversationFile('history'), history.slice(-HISTORY_LIMIT))
 }
 
 export function clearHistory(): void {
-  writeJson('history.json', [])
+  writeJson(conversationFile('history'), [])
 }

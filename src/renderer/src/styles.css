@@ -808,7 +808,7 @@ html.panel-mode .app {
 }
 
 html.panel-mode .topbar-right {
-  gap: 12px;
+  gap: 8px;
   white-space: nowrap;
 }
 
@@ -818,4 +818,235 @@ html.panel-mode .presence {
 
 html.panel-mode .mood-label {
   bottom: 2px;
+}
+
+/* ---------- files you attach ---------- */
+
+.composer {
+  flex-wrap: wrap;
+}
+
+.attachments {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: 26px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--veil-strong);
+  border-radius: 7px;
+  background: var(--paper-light);
+  font-family: var(--ui);
+  font-size: var(--t-xs);
+  color: var(--pearl);
+}
+
+.attachment-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attachment-chip button {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--mist);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.attachment-chip button:hover {
+  background: var(--veil-strong);
+  color: var(--pearl);
+}
+
+.attachments.sent {
+  margin-top: 6px;
+}
+
+.attachments.sent .attachment-chip {
+  padding-right: 10px;
+  background: transparent;
+}
+
+.user-line p {
+  margin: 0;
+}
+
+/* Drop files anywhere on her. */
+.app.dragging::after {
+  content: 'Drop to attach for Lilith';
+  position: fixed;
+  inset: 10px;
+  display: grid;
+  place-items: center;
+  border: 1.5px dashed rgba(18, 17, 18, 0.45);
+  border-radius: 16px;
+  background: rgba(235, 231, 226, 0.82);
+  font-family: var(--voice);
+  font-size: var(--t-lg);
+  font-style: italic;
+  color: var(--pearl);
+  pointer-events: none;
+  z-index: 50;
+}
+
+/* ---------- stop ---------- */
+
+.stop-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.stopped-note {
+  font-family: var(--ui);
+  font-size: var(--t-xs);
+  color: var(--mist);
+  font-style: italic;
+  margin-top: 4px !important;
+}
+
+/* ---------- projects ---------- */
+
+.projects {
+  position: relative;
+}
+
+.projects-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 170px;
+}
+
+.projects-button.has-project {
+  border-color: rgba(18, 17, 18, 0.4);
+  background: var(--veil);
+}
+
+.projects-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.projects-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  min-width: 250px;
+  max-width: min(320px, 90vw);
+  padding: 6px;
+  border: 1px solid var(--veil-strong);
+  border-radius: 12px;
+  background: var(--paper-light);
+  box-shadow: 0 12px 32px rgba(18, 17, 18, 0.16);
+}
+
+.projects-row {
+  display: flex;
+  align-items: center;
+}
+
+.projects-item {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--pearl);
+  font-size: var(--t-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.projects-item:hover,
+.projects-item:focus-visible {
+  background: var(--veil-strong);
+  outline: none;
+}
+
+.projects-check {
+  width: 14px;
+  flex: none;
+  color: var(--pearl);
+}
+
+.projects-label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.projects-label small {
+  font-size: var(--t-xs);
+  color: var(--mist);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.projects-add {
+  margin-top: 4px;
+  border-top: 1px solid var(--veil-strong);
+  border-radius: 0 0 8px 8px;
+  padding-top: 10px;
+}
+
+.projects-remove {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--mist);
+  font-size: 15px;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.projects-row:hover .projects-remove,
+.projects-remove:focus-visible {
+  opacity: 1;
+}
+
+.projects-remove:hover {
+  background: var(--veil-strong);
+  color: var(--pearl);
+}
+
+/* In her narrow panel the folder is just an icon until you pick a project. */
+html.panel-mode .projects-button:not(.has-project) .projects-name {
+  display: none;
+}
+
+html.panel-mode .projects-button {
+  max-width: 84px;
+  padding: 0 8px;
+}
+
+html.panel-mode .projects-menu {
+  left: -40px;
 }

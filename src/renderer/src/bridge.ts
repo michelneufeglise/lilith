@@ -28,8 +28,14 @@ function createPreviewBridge(): LilithBridge {
     memory: { facts: 14, episodes: 62, embeddingsOk: true },
     mcpServers: [{ name: 'filesystem', enabled: false, autoApprove: ['read_text_file'] }],
     graph: { ok: true, entities: 38, relations: 61, traits: 7, conversations: 12 },
-    voice: { tts: 'ready', stt: 'ready', locales: ['en-GB', 'en-US', 'nl-NL', 'de-DE', 'fr-FR'] }
+    voice: { tts: 'ready', stt: 'ready', locales: ['en-GB', 'en-US', 'nl-NL', 'de-DE', 'fr-FR'] },
+    projects: [
+      { id: 'p1', name: 'garden-planner', path: '/Users/alex/code/garden-planner' },
+      { id: 'p2', name: 'Novel', path: '/Users/alex/Documents/Novel' }
+    ],
+    activeProjectId: null
   }
+  let stopRequested = false
   const history: ChatMessage[] = [
     { id: 'h1', role: 'user', text: 'Morning. What do I have going on today?', at: Date.now() - 600_000 },
     {
@@ -66,8 +72,10 @@ function createPreviewBridge(): LilithBridge {
   return {
     getStatus: async () => status,
     getHistory: async () => [...history],
-    async send(text) {
-      const message: ChatMessage = { id: crypto.randomUUID(), role: 'user', text, at: Date.now() }
+    async send(text, files = []) {
+      const attachments = files.map((path) => ({ name: path.split('/').pop() || path, path }))
+      const message: ChatMessage = { id: crypto.randomUUID(), role: 'user', text: text || 'Have a look at this.', at: Date.now(), ...(attachments.length ? { attachments } : {}) }
+      stopRequested = false
       history.push(message)
       emit({ type: 'user-message', message })
       const id = crypto.randomUUID()
@@ -80,20 +88,41 @@ function createPreviewBridge(): LilithBridge {
       await sleep(700)
       emit({ type: 'tool', activity: { id: 't' + id, name: 'memory · recall', status: 'done' } })
       let out = ''
-      for (const word of reply.split(/(\s+)/)) {
+      for (const word of (reply + ' ' + reply).split(/(\s+)/)) {
+        if (stopRequested) break
         out += word
         emit({ type: 'text-delta', messageId: id, text: out })
-        await sleep(35)
+        await sleep(60)
       }
-      history.push({ id, role: 'lilith', text: reply, mood, at: Date.now() })
-      emit({ type: 'turn-end', messageId: id, text: reply, mood })
+      const stopped = stopRequested || undefined
+      history.push({ id, role: 'lilith', text: out, mood, at: Date.now(), stopped })
+      emit({ type: 'turn-end', messageId: id, text: out, mood, stopped })
       status = { ...status, busy: false, spend: { ...status.spend, spentUsd: status.spend.spentUsd + 0.03 } }
       emit({ type: 'status', status })
       if (text.toLowerCase().includes('file')) {
         emit({ type: 'approval', request: { id: 'a1', toolName: 'mcp__filesystem__write_file', serverName: 'filesystem', input: { path: '~/Documents/notes.md', content: 'Buy the book for Sam' } } })
       }
     },
-    interrupt: async () => undefined,
+    interrupt: async () => {
+      stopRequested = true
+    },
+    pickFiles: async () => [{ name: 'beds.png', path: '/Users/alex/Desktop/beds.png' }, { name: 'plan.pdf', path: '/Users/alex/Desktop/plan.pdf' }],
+    filePath: (file) => `/Users/alex/Desktop/${file.name}`,
+    addProject: async () => {
+      const project = { id: crypto.randomUUID().slice(0, 8), name: 'website', path: '/Users/alex/code/website' }
+      status = { ...status, projects: [...status.projects, project], activeProjectId: project.id }
+      emit({ type: 'history', messages: [] })
+      return status
+    },
+    switchProject: async (id) => {
+      status = { ...status, activeProjectId: id }
+      emit({ type: 'history', messages: id ? [] : [...history] })
+      return status
+    },
+    removeProject: async (id) => {
+      status = { ...status, projects: status.projects.filter((p) => p.id !== id), activeProjectId: status.activeProjectId === id ? null : status.activeProjectId }
+      return status
+    },
     newConversation: async () => {
       history.length = 0
       emit({ type: 'history', messages: [] })
