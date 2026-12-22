@@ -100,9 +100,12 @@ export interface Settings {
   showSphere: boolean
   /** While she listens, thinks or speaks, her galaxy spreads across the screen. */
   galaxyTakeover: boolean
+  /** Open the project and its changed files in Visual Studio Code whenever she changes a file. */
+  showChangesInCode: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  showChangesInCode: true,
   effort: 'low',
   monthlyBudgetUsd: 90,
   idleResetHours: 6,

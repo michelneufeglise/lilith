@@ -575,6 +575,7 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   if (typeof patch.listenLocale === 'string' && /^[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8})*$/.test(patch.listenLocale)) out.listenLocale = patch.listenLocale
   if (typeof patch.showSphere === 'boolean') out.showSphere = patch.showSphere
   if (typeof patch.galaxyTakeover === 'boolean') out.galaxyTakeover = patch.galaxyTakeover
+  if (typeof patch.showChangesInCode === 'boolean') out.showChangesInCode = patch.showChangesInCode
   return out
 }
 

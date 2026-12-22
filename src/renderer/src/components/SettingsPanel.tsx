@@ -153,6 +153,20 @@ export function SettingsPanel({ status, onClose, onStatus, onAvatarChosen, onErr
       </section>
 
       <section>
+        <h3>Projects</h3>
+        <p className="field-label" id="code-label">When she changes a file</p>
+        <div className="segmented" role="radiogroup" aria-labelledby="code-label">
+          <button role="radio" aria-checked={s.showChangesInCode} className={s.showChangesInCode ? 'on' : ''} onClick={() => void update({ showChangesInCode: true })}>
+            Show in VS Code
+          </button>
+          <button role="radio" aria-checked={!s.showChangesInCode} className={!s.showChangesInCode ? 'on' : ''} onClick={() => void update({ showChangesInCode: false })}>
+            Don't open
+          </button>
+        </div>
+        <p className="hint">In a project, each change she makes brings Visual Studio Code forward with the project and every changed or new file open, the one she just changed in front. Pick a project with the folder button at the top.</p>
+      </section>
+
+      <section>
         <h3>Voice</h3>
         <p className="field-label" id="speak-label">Speak replies</p>
         <div className="segmented" role="radiogroup" aria-labelledby="speak-label">

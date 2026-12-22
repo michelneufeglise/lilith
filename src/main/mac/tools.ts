@@ -6,12 +6,14 @@ import { shell } from 'electron'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { z } from 'zod'
+import { activeProject, loadProjects } from '../store'
+import { showChangesInCode } from './vscode'
 
 const run = promisify(execFile)
 const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }] })
 const fail = (err: unknown) => ({ ...text(err instanceof Error ? err.message : String(err)), isError: true })
 
-export const MAC_TOOL_NAMES = ['open_app', 'open_link', 'spotify'].map((n) => `mcp__mac__${n}`)
+export const MAC_TOOL_NAMES = ['open_app', 'open_link', 'spotify', 'show_changes'].map((n) => `mcp__mac__${n}`)
 
 const osa = async (script: string): Promise<string> => (await run('osascript', ['-e', script], { timeout: 10_000 })).stdout.trim()
 
@@ -121,6 +123,30 @@ export function createMacServer() {
           }
         },
         { annotations: { title: 'Control Spotify', readOnlyHint: false, destructiveHint: false } }
+      ),
+      tool(
+        'show_changes',
+        "Open a project in Visual Studio Code with every file git sees as changed or new open in a tab. Without project, the project you're working on now. Use it when your person wants to see or review changes.",
+        { project: z.string().max(120).optional().describe('Name of one of your projects; leave out for the current one') },
+        async ({ project }) => {
+          const { projects } = loadProjects()
+          const wanted = project?.trim().toLowerCase()
+          const target = wanted ? projects.find((p) => p.name.toLowerCase() === wanted) ?? projects.find((p) => p.name.toLowerCase().includes(wanted)) : activeProject()
+          if (!target) {
+            return fail(
+              wanted
+                ? `There is no project called ${project}. Your projects: ${projects.map((p) => p.name).join(', ') || 'none yet'}.`
+                : 'You are not working on a project right now. Your person can pick one from the folder button at the top.'
+            )
+          }
+          try {
+            const opened = await showChangesInCode(target.path)
+            return text(opened ? `Opened ${target.name} in VS Code with ${opened} changed file${opened === 1 ? '' : 's'}.` : `Opened ${target.name} in VS Code. Git shows no changes there.`)
+          } catch (err) {
+            return fail(err)
+          }
+        },
+        { annotations: { title: 'Show changes in VS Code', readOnlyHint: true, destructiveHint: false } }
       )
     ]
   })

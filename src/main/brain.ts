@@ -15,6 +15,7 @@ import type { KnowledgeGraph } from './graph/graph'
 import type { Reflector } from './graph/reflect'
 import { GRAPH_TOOL_NAMES, createGraphServer } from './graph/tools'
 import { MAC_TOOL_NAMES, createMacServer } from './mac/tools'
+import { showChangesInCode } from './mac/vscode'
 import { loadMcpConfig, type LoadedMcp } from './mcp-config'
 import { MEMORY_TOOL_NAMES, createMemoryServer } from './memory/tools'
 import type { MemoryStore } from './memory/store'
@@ -22,6 +23,7 @@ import { buildPersona, buildTurnContext, parseMood } from './persona'
 import {
   activeProject,
   addSpend,
+  loadProjects,
   appendHistory,
   clearHistory,
   getSpend,
@@ -89,6 +91,8 @@ interface Turn {
   errored: boolean
   /** You pressed Stop: end quietly and keep what she wrote so far. */
   stopped: boolean
+  /** Write and Edit calls in flight: tool-use id → the file they change. */
+  edits: Map<string, string>
 }
 
 export class Brain {
@@ -224,7 +228,7 @@ export class Brain {
     const userMessage = { id: randomUUID(), role: 'user' as const, text: userText, at: Date.now(), ...(attachments.length ? { attachments } : {}) }
     appendHistory(userMessage)
     this.emit({ type: 'user-message', message: userMessage })
-    this.turn = { messageId, userText, raw: '', toolNames: new Map(), errored: false, stopped: false }
+    this.turn = { messageId, userText, raw: '', toolNames: new Map(), errored: false, stopped: false, edits: new Map() }
     for (const a of attachments) this.attached.add(resolve(a.path))
     this.emit({ type: 'turn-start', messageId })
     this.onStatusChange()
@@ -290,7 +294,7 @@ export class Brain {
       model: MODEL,
       effort: settings.effort,
       thinking: { type: 'adaptive' },
-      systemPrompt: buildPersona(settings.userName, this.character, this.project),
+      systemPrompt: buildPersona(settings.userName, this.character, this.project, loadProjects().projects),
       cwd: this.project?.path ?? workspaceDir(),
       env: isolatedEnv(apiKey),
       ...claudeExecutable(),
@@ -392,6 +396,8 @@ export class Brain {
           if (block.type === 'tool_use' || block.type === 'mcp_tool_use' || block.type === 'server_tool_use') {
             const name = prettyToolName(block.name)
             this.turn.toolNames.set(block.id, name)
+            const input = 'input' in block ? (block.input as Record<string, unknown> | undefined) : undefined
+            if (FILE_WRITE_TOOLS.includes(block.name) && typeof input?.file_path === 'string') this.turn.edits.set(block.id, input.file_path)
             this.emit({ type: 'tool', activity: { id: block.id, name, status: 'running' } })
           }
         }
@@ -407,6 +413,8 @@ export class Brain {
             const name = this.turn.toolNames.get(block.tool_use_id) ?? 'tool'
             const denied = typeof block.content === 'string' && block.content.includes('declined')
             this.emit({ type: 'tool', activity: { id: block.tool_use_id, name, status: denied ? 'denied' : 'done' } })
+            const edited = this.turn.edits.get(block.tool_use_id)
+            if (edited && !denied && !block.is_error) this.showChange(edited)
           }
         }
         return
@@ -445,6 +453,13 @@ export class Brain {
       default:
         return
     }
+  }
+
+  /** After she changes a file in the project: VS Code comes forward with the project's changes, that file in front. */
+  private showChange(file: string): void {
+    const project = this.project
+    if (!project || !loadSettings().showChangesInCode) return
+    showChangesInCode(project.path, file).catch((err: unknown) => console.error('[lilith] showing changes in VS Code:', err instanceof Error ? err.message : err))
   }
 
   private finishTurn(body: string, mood: Mood): void {
