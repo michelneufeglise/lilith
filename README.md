@@ -1,6 +1,16 @@
 # Lilith
 
-A personal assistant that lives on your Mac. Lilith thinks with Claude Opus 5.5, remembers you in a local vector database, keeps a growing picture of your life and of herself in a Neo4j knowledge graph, talks with you out loud, floats above your windows as a living charcoal drawing, opens apps and plays Spotify for you, and uses MCP tools, asking you before anything that changes the outside world.
+A personal assistant that lives on your Mac. Lilith thinks with Claude Opus 5.5, remembers you in a local vector database, keeps a growing picture of your life and of herself in a Neo4j knowledge graph, talks with you out loud, lives in a panel at the side of your screen as a living charcoal drawing, opens apps and plays Spotify for you, and uses MCP tools, asking you before anything that changes the outside world.
+
+<p align="center"><img src="docs/screenshots/panel.jpg" alt="Lilith's panel: her charcoal drawing above the conversation" width="300"></p>
+
+Her face is a hand-drawn expression sheet: 28 drawings of the same eyes, one for each mood, that smudge into each other as she listens, thinks and answers.
+
+![Eight of her moods: curious, amused, surprised, thinking, sad, angry, sly and awestruck](docs/screenshots/moods.jpg)
+
+The full conversation window, from the menu bar:
+
+![The conversation window](docs/screenshots/window.jpg)
 
 ## What runs where
 
@@ -13,44 +23,108 @@ A personal assistant that lives on your Mac. Lilith thinks with Claude Opus 5.5,
 | Reflection after each conversation (how she grows) | Anthropic API | About a cent or two per conversation |
 | Her voice: Kokoro-82M (open source, Apache 2.0) via `kokoro-js`, in its own process | Your Mac | Free |
 | Listening: Apple's on-device speech recognition (SpeechAnalyzer), via the small `lilith-stt` helper | Your Mac | Free |
-| Orb and VRM avatar: three.js, `@pixiv/three-vrm` | Your Mac | Free |
+| Her drawing and the VRM avatar: three.js, `@pixiv/three-vrm` | Your Mac | Free |
 | MCP tools: your own servers plus the built-in memory tools | Your Mac | Free (web search is billed per search) |
 
 ## Set up
 
-1. **Ollama** with the embedding model (already on this Mac):
-   ```bash
-   ollama pull nomic-embed-text
-   ```
-2. **API credits:** on claude.ai in a browser, open Settings › Billing and link your Max plan's API credits to a Claude Console organization. Don't add a payment method there; then Lilith can never cost more than the included credits.
-3. **API key:** in that organization, create a key at https://platform.claude.com/keys/api-keys. Paste it into Lilith on first launch. It is stored encrypted with your macOS Keychain.
-4. **Neo4j** (her knowledge graph; she works without it, just without growing):
-   ```bash
-   brew install neo4j
-   brew services start neo4j
-   ```
-   Lilith reads the connection from `~/Library/Application Support/Lilith/neo4j.json` (`url`, `user`, `password`; keep it `chmod 600`). On this Mac it is already set up, listening on 127.0.0.1 only. To look around in her mind, open http://localhost:7474 and log in as `neo4j` with the password from that file. A `brew upgrade neo4j` may reset the Lilith lines at the end of `neo4j.conf` (local-only listening, small memory limits); add them back if so.
-5. **Install her as an app:**
-   ```bash
-   npm run dist
-   ```
-   Open `dist/Lilith-0.1.0.dmg` and drag Lilith to Applications. She is ad-hoc signed for your own Mac, so the first time, right-click Lilith › Open (or allow her in System Settings › Privacy & Security).
-6. **Or run from source:**
-   ```bash
-   npm install
-   npm run dev
-   ```
-   `npm install` also builds the speech helper with Swift (needs Xcode with the macOS 26 SDK; rebuild with `npm run build:stt`). The first time she speaks, her voice model (about 90 MB) downloads from Hugging Face into `…/Lilith/models`; after that, it works offline. macOS asks once for microphone access.
+### What you need
+
+- A Mac with Apple silicon on **macOS 26** or later (her listening uses Apple's SpeechAnalyzer, new in macOS 26).
+- **Node.js 22** or later, and **Xcode** with the macOS 26 SDK (to build the small speech helper).
+- [Homebrew](https://brew.sh), for Ollama and Neo4j.
+- An **Anthropic API key** in a Claude Console organization. On a Max plan you can use its included API credits (see step 3).
+
+### 1. Get the code
+
+```bash
+git clone https://github.com/michelneufeglise/lilith.git
+cd lilith
+npm install
+```
+
+`npm install` also builds the speech helper with Swift. If that step is skipped (no Xcode yet), run `npm run build:stt` later.
+
+### 2. Memory: Ollama
+
+Her memory is searched with a small embedding model that runs on your Mac.
+
+```bash
+brew install ollama
+brew services start ollama
+ollama pull nomic-embed-text
+```
+
+### 3. Thinking: an API key
+
+1. **Credits.** With a Max plan: on claude.ai, open Settings › Billing and link the plan's included API credits to a Claude Console organization. Don't add a payment method to that organization; then Lilith can never cost more than the included credits. Without a Max plan, buy credits in the Console.
+2. **Key.** In that organization, create a key at https://platform.claude.com/keys/api-keys.
+3. **Paste it into Lilith** when she asks on first launch. It is stored encrypted with your macOS Keychain and never written to a file in plain text.
+
+### 4. Knowledge graph: Neo4j (optional)
+
+She works without it, but this is where she keeps the people and places in your life and how her own character grows.
+
+```bash
+brew install neo4j
+neo4j-admin dbms set-initial-password 'choose-a-password'
+```
+
+Keep it local and small by adding these lines to the end of `$(brew --prefix neo4j)/libexec/conf/neo4j.conf`:
+
+```
+server.default_listen_address=127.0.0.1
+server.memory.heap.initial_size=256m
+server.memory.heap.max_size=512m
+server.memory.pagecache.size=256m
+```
+
+Start it, then tell Lilith how to connect:
+
+```bash
+brew services start neo4j
+mkdir -p ~/Library/Application\ Support/Lilith
+cat > ~/Library/Application\ Support/Lilith/neo4j.json <<'JSON'
+{ "url": "bolt://127.0.0.1:7687", "user": "neo4j", "password": "choose-a-password" }
+JSON
+chmod 600 ~/Library/Application\ Support/Lilith/neo4j.json
+```
+
+Use the password you chose instead of `choose-a-password`, in both places. To look around in her mind, open http://localhost:7474 and log in as `neo4j` with that password. A `brew upgrade neo4j` may reset `neo4j.conf`; add the lines back if so.
+
+### 5. Run her
+
+From source:
+
+```bash
+npm run dev
+```
+
+Or install her as an app:
+
+```bash
+npm run dist
+```
+
+Open `dist/Lilith-0.1.0.dmg` and drag Lilith to Applications. She is ad-hoc signed (no Apple developer account), so the first time, right-click Lilith › Open, or allow her in System Settings › Privacy & Security.
+
+### 6. First launch
+
+- Paste your API key when she asks.
+- macOS asks once for the microphone and speech recognition, and the first time she plays Spotify or dims it while you talk, whether she may control Spotify.
+- The first time she speaks, her voice model (about 90 MB) downloads from Hugging Face into `~/Library/Application Support/Lilith/models`. After that her voice works offline.
+- Settings (the menu bar icon › Settings) sets her monthly budget, voice, language and which drawing she shows while busy.
 
 ## Using her
 
-- **Where she lives.** Lilith lives in the menu bar (a lashed eye) and in a panel down the right of your screen, above other windows and on every Space: the artist's charcoal drawing of her on top, your conversation on its paper below, and a box to type or talk to her at the bottom (drag the panel's left edge to make it wider). Nothing is redrawn: her face is the artist's expression sheet (`art/lilith-expressions.jpeg`), 28 drawings of the same face, lined up. She rests on her curious, intrigued face and returns to it, blinks slowly (a soft close, a moment shut, a gentle open), stays curious while you talk, looks inward while she thinks, and shows each mood with the drawing made for it (28 moods, from curious and amused to skeptical, tearful or awestruck), one drawing smudging into the next; while she idles her gaze now and then drifts off. She breathes, leans in to listen, leans a little towards your cursor, presses the charcoal darker with her voice and fades while she sleeps (until her API key is added); a faint red bleeds into the smudges while she thinks, and a hint of her mood's colour while she talks. While she is busy, the drawing is laid large across most of your screen, spreading out from her, and pulls back when she is done (Settings › Charcoal while she's busy › Stay small turns that off). Speech bubbles drawn in charcoal below her show the conversation; type in the bottom bubble and press Enter. Fold the chat away with the little arrow. Click her eyes to talk, drag them anywhere, right-click for the menu. Empty space around her lets clicks through to whatever is underneath. The menu bar icon opens the full conversation, Settings, her mind in Neo4j Browser, or hides her. The Dock icon only shows while the conversation window is open; closing it keeps her running. Quit from the menu.
-- **Talking.** Click her drawing or the microphone, or press ⌃⌥ Space from any app, and speak. Your words appear as you talk; pause for a moment and she sends them. Click again to send right away, or press Esc to cancel. She answers out loud, sentence by sentence as she writes, and her drawing (or your character's mouth) follows her voice. Esc or Stop silences her. In Settings › Voice choose when she speaks (when you talk, always or never), her voice, her speed and the language you speak in.
+- **Where she lives.** Lilith lives in the menu bar (a lashed eye) and in a panel down the right of your screen, above other windows and on every Space: her drawing on top, your conversation on paper below, and a box to type or talk at the bottom. Drag the panel's left edge to make it wider. Click her drawing to talk, right-click it for the menu. The menu bar icon opens the full conversation window, Settings, her mind in Neo4j Browser, or hides her panel. Closing the conversation window keeps her running; quit from the menu.
+- **Her face.** Nothing is redrawn: her face is the artist's expression sheet (`art/lilith-expressions.jpeg`), 28 drawings of the same face, lined up so one smudges into the next. She rests on her curious face, blinks slowly, stays curious while you talk, looks inward while she thinks and shows each mood with its own drawing (curious, amused, skeptical, tearful, awestruck and more). She breathes, leans towards your cursor, presses the charcoal darker with her voice and fades while she sleeps. While she is busy her drawing spreads large across your screen and pulls back when she is done (Settings › Her drawing while she's busy › Stay small turns that off).
+- **Talking.** Click her drawing or the microphone, or press ⌃⌥ Space from any app, and speak. Your words appear as you talk; pause for a moment and she sends them. Click again to send right away, or press Esc to cancel. She answers out loud, sentence by sentence as she writes, and her drawing (or your character's mouth) follows her voice. Esc or Stop silences her. Spotify fades down while you talk and while she answers, and back up after. In Settings › Voice choose when she speaks (when you talk, always or never), her voice, her speed and the language you speak in.
 - **Memory.** Lilith saves durable facts herself (`remember`), and every exchange is stored as an episode. Before each message, the most relevant memories are looked up locally and handed to her, so she just knows. Ask "what do you remember about me?" or "forget that".
 - **Knowledge graph.** She links the people, places, projects and interests in your life (`connect`, `explore`, `disconnect`), and the people and things you mention are looked up in the graph before each message. Facts go in memory, relationships in the graph.
 - **Her character grows.** When a conversation ends (New conversation, or the idle reset), she reflects on it in one small, cheap call: her traits (warmth, curiosity, wit, directness, playfulness, patience, and new ones she discovers) shift by a few hundredths at most, she forms opinions, keeps moments that mattered, writes a diary line, and grows more familiar with you. This is stored in the graph and shapes how she talks from then on. Settings › Her mind shows how far she has come.
 - **Your Mac.** She can open apps (`open_app`), open web and Spotify links, and control Spotify: play, pause, skip, volume, what's playing, or find and play something. The first time, macOS asks whether Lilith may control Spotify.
-- **Moods.** Each reply carries a mood (happy, curious, concerned, …) that colours the orb or sets your character's expression.
+- **Moods.** Each reply carries a mood (happy, curious, concerned, …) that picks her drawing, or your character's expression.
 - **Your own character.** Design one in VRoid Studio, export a `.vrm`, then go to Settings › Choose a VRM character.
 - **Tools.** Settings › Edit tools file opens `mcp-servers.json`. Add MCP servers there, set `"enabled": true`, then press Reload tools. Tools listed in `autoApprove` run freely; everything else shows an Allow once / Don't allow prompt.
 - **Spending.** The moon in the top bar wanes as the month's budget is used (an estimate from the SDK). Lilith refuses to start a turn past your monthly limit (default $90), and each session also carries a hard budget cap. Effort defaults to Light; long-idle conversations restart fresh to keep context small (memory carries over).
@@ -65,7 +139,7 @@ The Agent SDK runs Claude Code under the hood. Lilith starts it with only your C
 npm run typecheck
 npm run test:memory   # memory store against real Ollama embeddings
 npm run test:graph    # knowledge graph against the local Neo4j (only runs on an empty graph, and wipes it after)
-npm run icons         # rebuild her textures and icons from art/lilith-charcoal.jpeg (Python: numpy, opencv-python, Pillow)
+npm run icons         # rebuild her face, paper and icons from the drawings in art/ (Python: numpy, opencv-python, Pillow)
 npm run dist          # build dist/Lilith-<version>.dmg
 npm run test:stt -- some-16khz-mono.wav en-US   # speech helper on a recording
 npm run build
@@ -89,7 +163,7 @@ src/main/        Electron main process
   store.ts       settings, Keychain-encrypted key, spend ledger, history
   voice/         Kokoro worker (utility process) and the speech-helper bridge
 src/preload/     the window.lilith bridge
-src/renderer/    React UI, orb and VRM stages, voice.ts (playback and mic capture)
+src/renderer/    React UI, her drawing (stage/) and VRM stages, voice.ts (playback and mic capture)
 src/shared/      types shared by both sides, speech.ts (Markdown to speakable sentences)
 native/lilith-stt/  Swift helper: Apple SpeechAnalyzer over JSON lines
 ```
@@ -98,7 +172,7 @@ native/lilith-stt/  Swift helper: Apple SpeechAnalyzer over JSON lines
 
 - She speaks English (Kokoro has American and British voices). Listening follows the language you choose in Settings.
 - Apple's newest recognizer covers about 30 languages; the helper falls back to Apple's dictation engine for others (Dutch, Swedish, Polish, …). On this Mac the Dutch model would not download ("Not Installing"), so English is the tested path.
-- Starting to talk (microphone or ⌥ Space) while she is speaking silences her first, so she never hears herself.
+- Starting to talk (microphone or ⌃⌥ Space) while she is speaking silences her first, so she never hears herself.
 
 ## Licence
 

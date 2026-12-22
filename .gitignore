@@ -7,3 +7,4 @@ dist/
 *.tsbuildinfo
 .build/
 dist-next/
+docs/screenshots/raw/
