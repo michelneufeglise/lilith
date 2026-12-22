@@ -108,7 +108,7 @@ Or install her as an app:
 npm run dist
 ```
 
-Open `dist/Lilith-0.1.0.dmg` and drag Lilith to Applications. She is ad-hoc signed (no Apple developer account), so macOS blocks her the first time: open her once, then click Open Anyway in System Settings › Privacy & Security.
+Open `dist/Lilith-<version>.dmg` and drag Lilith to Applications. She is ad-hoc signed (no Apple developer account), so macOS blocks her the first time: open her once, then click Open Anyway in System Settings › Privacy & Security.
 
 ### 6. First launch
 

@@ -28,7 +28,7 @@ export function isolatedEnv(apiKey: string): Record<string, string | undefined> 
   return Object.assign(env, {
     ANTHROPIC_API_KEY: apiKey,
     CLAUDE_CONFIG_DIR: claudeConfig,
-    CLAUDE_AGENT_SDK_CLIENT_APP: 'lilith/0.1.0',
+    CLAUDE_AGENT_SDK_CLIENT_APP: `lilith/${app.getVersion()}`,
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
   })
 }
