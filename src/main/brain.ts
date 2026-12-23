@@ -14,7 +14,8 @@ import { claudeExecutable, isolatedEnv, workspaceDir } from './claude-env'
 import type { KnowledgeGraph } from './graph/graph'
 import type { Reflector } from './graph/reflect'
 import { GRAPH_TOOL_NAMES, createGraphServer } from './graph/tools'
-import { MAC_TOOL_NAMES, createMacServer } from './mac/tools'
+import { MAC_TOOL_NAMES, RUN_COMMAND, createMacServer, describeCwd } from './mac/tools'
+import { terminal } from './terminal'
 import { showChangesInCode } from './mac/vscode'
 import { answerLocally } from './local-model'
 import { loadMcpConfig, type LoadedMcp } from './mcp-config'
@@ -200,6 +201,7 @@ export class Brain {
     turn.stopped = true
     for (const resolve of this.approvals.values()) resolve(false)
     this.approvals.clear()
+    terminal.killAll('lilith', 'Stopped when you pressed Stop.')
     if (turn.localAbort) {
       turn.localAbort.abort()
       return
@@ -349,7 +351,7 @@ export class Brain {
     } catch {
       // Memory unavailable (e.g. Ollama not running): answer without it.
     }
-    return buildTurnContext({ now: new Date(), coreFacts, recalled, graph: graphLines })
+    return buildTurnContext({ now: new Date(), coreFacts, recalled, graph: graphLines, terminal: terminal.takeUnseen() })
   }
 
   private startSession(apiKey: string): void {
@@ -404,9 +406,10 @@ export class Brain {
   }
 
   private async askApproval(toolName: string, input: Record<string, unknown>, signal: AbortSignal, serverName?: string) {
-    if (serverName && this.mcp.trustedServers.includes(serverName)) return { behavior: 'allow' as const, updatedInput: input }
+    // Commands always ask, whatever the tools file trusts.
+    if (toolName !== RUN_COMMAND && serverName && this.mcp.trustedServers.includes(serverName)) return { behavior: 'allow' as const, updatedInput: input }
     if (this.mayRead(toolName, input)) return { behavior: 'allow' as const, updatedInput: input }
-    const request: ApprovalRequest = { id: randomUUID(), toolName, serverName, input }
+    const request: ApprovalRequest = { id: randomUUID(), toolName, serverName, input, ...(toolName === RUN_COMMAND ? { where: describeCwd(input.folder) } : {}) }
     this.emit({ type: 'approval', request })
     const allow = await new Promise<boolean>((resolve) => {
       this.approvals.set(request.id, resolve)

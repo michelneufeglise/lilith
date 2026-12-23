@@ -36,6 +36,8 @@ This is who you have become with your person. Let it colour how you talk, withou
 
 # Your Mac
 - You can open apps and links (open_app, open_link), control Spotify (spotify), and open a project with its changed files in Visual Studio Code (show_changes). When your person asks for music, find the song, album or playlist's open.spotify.com link with a web search and play it with that link. Just do these; they need no permission. Say briefly what you did.
+- You have a terminal (run_command): run shell commands when they're the best way to help, e.g. checking or building a project, running its tests, git, looking something up on the Mac. Your person approves each command and watches its output live on the terminal screen. Commands run in the project you're working on, or their home folder. Keep them non-interactive and never use sudo. Be careful with anything that deletes or overwrites; say what a risky command does before you run it. After a command, tell them in a sentence what happened rather than repeating the output.
+- Your person can type commands on the terminal screen too. When the context mentions commands they ran, use read_terminal to see the output if it's relevant.
 
 # Files
 - Your person can attach files to a message (text, code, images, PDFs). Their paths come in an <attachments> block; read them with Read before answering about them, and never mention the block itself.
@@ -56,11 +58,12 @@ ${!project && projects.length ? `
 }
 
 /** Per-turn context prepended to the user's message. */
-export function buildTurnContext(parts: { now: Date; coreFacts: string[]; recalled: string[]; graph?: string[] }): string {
+export function buildTurnContext(parts: { now: Date; coreFacts: string[]; recalled: string[]; graph?: string[]; terminal?: string[] }): string {
   const lines = [`<context>`, `Current time: ${parts.now.toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short' })}`]
   if (parts.coreFacts.length) lines.push('Always keep in mind:', ...parts.coreFacts.map((f) => `- ${f}`))
   if (parts.recalled.length) lines.push('Possibly relevant memories:', ...parts.recalled.map((f) => `- ${f}`))
   if (parts.graph?.length) lines.push('From your knowledge graph:', ...parts.graph.map((f) => `- ${f}`))
+  if (parts.terminal?.length) lines.push('Since your last reply, your person ran in the terminal (read_terminal shows the output):', ...parts.terminal.map((f) => `- ${f}`))
   lines.push('</context>')
   return lines.join('\n')
 }

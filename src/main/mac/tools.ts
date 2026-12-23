@@ -6,14 +6,26 @@ import { shell } from 'electron'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { z } from 'zod'
+import { existsSync, statSync } from 'node:fs'
+import { isAbsolute } from 'node:path'
 import { activeProject, loadProjects } from '../store'
+import { commandFolder, shortPath, terminal } from '../terminal'
 import { showChangesInCode } from './vscode'
 
 const run = promisify(execFile)
 const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }] })
 const fail = (err: unknown) => ({ ...text(err instanceof Error ? err.message : String(err)), isError: true })
 
-export const MAC_TOOL_NAMES = ['open_app', 'open_link', 'spotify', 'show_changes'].map((n) => `mcp__mac__${n}`)
+/** These run without asking. run_command is left out on purpose: every command needs your OK. */
+export const MAC_TOOL_NAMES = ['open_app', 'open_link', 'spotify', 'show_changes', 'read_terminal'].map((n) => `mcp__mac__${n}`)
+export const RUN_COMMAND = 'mcp__mac__run_command'
+
+/** The folder a command will run in: the one asked for, or the project, or home. */
+export function commandCwd(folder?: unknown): string {
+  return typeof folder === 'string' && folder.trim() ? folder.trim() : commandFolder(activeProject()?.path)
+}
+
+export const describeCwd = (folder?: unknown): string => shortPath(commandCwd(folder))
 
 const osa = async (script: string): Promise<string> => (await run('osascript', ['-e', script], { timeout: 10_000 })).stdout.trim()
 
@@ -147,6 +159,32 @@ export function createMacServer() {
           }
         },
         { annotations: { title: 'Show changes in VS Code', readOnlyHint: true, destructiveHint: false } }
+      ),
+      tool(
+        'run_command',
+        'Run a shell command (zsh, your person\'s login shell) on this Mac and get its output and exit code. Your person sees it live on the terminal screen and approves every command first. It runs in the project folder you are working on, or their home folder; set folder to run it elsewhere. Commands get no input, so never run anything interactive (editors, pagers, prompts, sudo); add flags like --yes or --no-pager instead. Prefer one clear command over chains of many.',
+        {
+          command: z.string().min(1).max(4000),
+          folder: z.string().max(1000).optional().describe('Absolute path of the folder to run it in; leave out for the project (or home) folder'),
+          timeout_seconds: z.number().int().min(1).max(600).optional().describe('Stop it after this long (default 120, at most 600)')
+        },
+        async ({ command, folder, timeout_seconds }) => {
+          const cwd = commandCwd(folder)
+          if (!isAbsolute(cwd) || !existsSync(cwd) || !statSync(cwd).isDirectory()) return fail(`There is no folder ${cwd}.`)
+          const result = await terminal.run(command, cwd, 'lilith', (timeout_seconds ?? 120) * 1000)
+          const head = result.note ? `${result.note} ` : ''
+          const code = result.exitCode === null ? 'no exit code' : `exit code ${result.exitCode}`
+          const body = `${head}(${code}, in ${shortPath(cwd)})\n${result.output.trimEnd() || '(no output)'}`
+          return result.exitCode === 0 ? text(body) : { ...text(body), isError: true }
+        },
+        { annotations: { title: 'Run a command', readOnlyHint: false, destructiveHint: true, openWorldHint: true } }
+      ),
+      tool(
+        'read_terminal',
+        'Read the terminal screen: the last few commands (yours and the ones your person typed there themselves) with their output.',
+        { count: z.number().int().min(1).max(10).optional().describe('How many recent commands, default 3') },
+        async ({ count }) => text(terminal.recent(count ?? 3)),
+        { annotations: { title: 'Read the terminal', readOnlyHint: true, destructiveHint: false } }
       )
     ]
   })

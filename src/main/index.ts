@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import type { AppStatus, GraphStatus, LocalStatus, LilithEvent, MemoryStats, Presence, Settings, VoiceCommand, VoiceState } from '@shared/types'
 import { Brain, MODEL } from './brain'
 import { localStatus } from './local-model'
+import { commandFolder, terminal } from './terminal'
 import { KnowledgeGraph, readGraphConfig } from './graph/graph'
 import { Reflector } from './graph/reflect'
 import { ensureMcpConfig } from './mcp-config'
@@ -13,7 +14,7 @@ import { embeddingsAvailable } from './memory/embeddings'
 import { MemoryStore } from './memory/store'
 import { dimMusic, restoreMusicNow } from './mac/dim-music'
 import { Voice } from './voice'
-import { clearApiKey, getSpend, loadApiKey, loadHistory, loadProjects, loadSettings, pathIn, readJson, saveApiKey, saveProjects, saveSettings, writeJson } from './store'
+import { activeProject, clearApiKey, getSpend, loadApiKey, loadHistory, loadProjects, loadSettings, pathIn, readJson, saveApiKey, saveProjects, saveSettings, writeJson } from './store'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 
@@ -109,6 +110,7 @@ async function refreshMemoryStats(): Promise<void> {
 
 const reflector = new Reflector(memory, graph, () => void brain.refreshCharacter().then(pushStatus))
 const brain = new Brain(memory, graph, reflector, emit, () => void pushStatus())
+terminal.onEvent(emit)
 
 /** Connects to Neo4j (again). Lilith works without it, just without her graph. */
 async function openGraph(): Promise<void> {
@@ -477,6 +479,14 @@ function registerIpc(): void {
     if (wasActive) await brain.projectChanged()
     return status()
   })
+  ipcMain.handle('lilith:getTerminal', () => terminal.list())
+  ipcMain.handle('lilith:runCommand', (_e, command: unknown) => {
+    const text = typeof command === 'string' ? command.trim() : ''
+    if (!text || text.length > 4000) return
+    void terminal.run(text, commandFolder(activeProject()?.path), 'you', 600_000)
+  })
+  ipcMain.handle('lilith:killCommand', (_e, id: unknown) => terminal.kill(String(id)))
+  ipcMain.handle('lilith:clearTerminal', () => terminal.clear())
   ipcMain.handle('lilith:interrupt', () => brain.interrupt())
   ipcMain.handle('lilith:newConversation', async () => {
     await brain.newConversation()
@@ -672,6 +682,7 @@ app.on('will-quit', () => globalShortcut.unregisterAll())
 app.on('before-quit', () => {
   quitting = true
   restoreMusicNow()
+  terminal.killAll(undefined, 'Lilith quit.')
   void brain.stop()
   voice.dispose()
   void graph.close()

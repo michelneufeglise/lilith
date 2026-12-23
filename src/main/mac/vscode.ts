@@ -1,11 +1,13 @@
 // Shows a project's changes in Visual Studio Code: the project folder (its window, if it is
 // already open), with every file that git sees as changed or new open in a tab, and the file
-// she just changed in front. Uses VS Code's own command-line tool, without a shell.
+// she just changed in front, side by side with its last committed version so you see exactly
+// what she changed. Uses VS Code's own command-line tool, without a shell.
 
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { isAbsolute, join, relative, resolve } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { promisify } from 'node:util'
 
 const run = promisify(execFile)
@@ -14,6 +16,7 @@ const run = promisify(execFile)
 const MAX_FILES = 20
 
 const CODE_CANDIDATES = [
+  ...(process.env.LILITH_VSCODE ? [process.env.LILITH_VSCODE] : []),
   '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code',
   join(homedir(), 'Applications/Visual Studio Code.app/Contents/Resources/app/bin/code'),
   '/usr/local/bin/code',
@@ -26,7 +29,7 @@ const firstExisting = (paths: string[]): string | null => paths.find((p) => exis
 export const vscodeInstalled = (): boolean => firstExisting(CODE_CANDIDATES) !== null
 
 /** An environment without Electron's own variables, which would confuse VS Code's launcher. */
-function cleanEnv(): NodeJS.ProcessEnv {
+export function cleanEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {}
   for (const [k, v] of Object.entries(process.env)) if (!k.startsWith('ELECTRON_')) env[k] = v
   env.PATH = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', env.PATH].filter(Boolean).join(':')
@@ -70,8 +73,53 @@ export async function showChangesInCode(folder: string, focus?: string): Promise
   }
   const focused = focus && inFolder(resolve(folder, focus)) ? resolve(folder, focus) : null
   const changed = (await changedFiles(folder)).filter((f) => f !== focused).slice(0, MAX_FILES - 1)
-  // The last file given is the one VS Code shows in front.
-  const files = focused ? [...changed, focused] : changed
+  const before = focused ? await lastCommitted(focused) : null
+  // The last file given is the one VS Code shows in front. A file git knows goes in front as a
+  // diff instead (below); a new one is simply opened last.
+  const files = focused && !before ? [...changed, focused] : changed
   await run(code, [folder, ...files], { timeout: 20_000, env: cleanEnv() })
-  return files.length
+  if (focused && before) await run(code, ['--reuse-window', '--diff', before, focused], { timeout: 20_000, env: cleanEnv() })
+  return files.length + (before ? 1 : 0)
+}
+
+/** Copies of files as they were at the last commit, for the left side of a diff. */
+const BEFORE_DIR = join(tmpdir(), 'lilith-before')
+
+/**
+ * Writes `file` as it was at the last commit to a read-only copy named "Name (last commit).ext"
+ * (so the diff's title says which side is which) and returns its path, or null when git doesn't
+ * have it (a new file, or not a git project).
+ */
+export async function lastCommitted(file: string): Promise<string | null> {
+  const git = firstExisting(GIT_CANDIDATES)
+  if (!git) return null
+  let content: Buffer
+  try {
+    // HEAD:./name is resolved from the file's own folder, wherever the repository's root is.
+    const out = await run(git, ['-C', dirname(file), 'show', `HEAD:./${basename(file)}`], { timeout: 10_000, env: cleanEnv(), maxBuffer: 32 * 1024 * 1024, encoding: 'buffer' })
+    content = out.stdout
+  } catch {
+    return null
+  }
+  pruneBefore()
+  const dir = join(BEFORE_DIR, randomUUID().slice(0, 8))
+  mkdirSync(dir, { recursive: true })
+  const ext = extname(file)
+  const copy = join(dir, `${basename(file, ext)} (last commit)${ext}`)
+  writeFileSync(copy, content)
+  chmodSync(copy, 0o444)
+  return copy
+}
+
+/** Drops copies older than a day. */
+function pruneBefore(): void {
+  try {
+    const dayAgo = Date.now() - 86_400_000
+    for (const name of readdirSync(BEFORE_DIR)) {
+      const dir = join(BEFORE_DIR, name)
+      if (statSync(dir).mtimeMs < dayAgo) rmSync(dir, { recursive: true, force: true })
+    }
+  } catch {
+    // Nothing there yet.
+  }
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react'
-import type { AppStatus, ApprovalRequest, Attachment, ChatMessage, Mood, ToolActivity, VoiceState } from '@shared/types'
+import type { AppStatus, ApprovalRequest, Attachment, ChatMessage, Mood, TerminalEntry, ToolActivity, VoiceState } from '@shared/types'
 import { bridge, isPreview } from './bridge'
 import { ApprovalPrompt } from './components/ApprovalPrompt'
 import { Composer } from './components/Composer'
@@ -8,6 +8,7 @@ import { ProjectsMenu } from './components/ProjectsMenu'
 import { SettingsPanel } from './components/SettingsPanel'
 import { SetupGuide } from './components/SetupGuide'
 import { SetupWizard } from './components/SetupWizard'
+import { TerminalPanel } from './components/TerminalPanel'
 import { Stage } from './components/Stage'
 import { Transcript } from './components/Transcript'
 import type { Activity } from './stage/moods'
@@ -34,6 +35,9 @@ export function App({ panel = false }: { panel?: boolean }) {
   const [voice, setVoice] = useState<VoiceState>({ listen: 'off', heard: '', speaking: false, notice: null })
   const [files, setFiles] = useState<Attachment[]>([])
   const [dragging, setDragging] = useState(false)
+  const [terminalEntries, setTerminalEntries] = useState<TerminalEntry[]>([])
+  /** Open, and who opened it: you (the command line takes the keyboard) or her command (it doesn't). */
+  const [terminalOpen, setTerminalOpen] = useState<false | 'you' | 'lilith'>(false)
   const liveRef = useRef(live)
   liveRef.current = live
   const hostRef = useRef<VoiceHost | null>(null)
@@ -41,6 +45,7 @@ export function App({ panel = false }: { panel?: boolean }) {
   useEffect(() => {
     void bridge.getStatus().then(setStatus)
     void bridge.getVoiceState().then(setVoice)
+    void bridge.getTerminal().then(setTerminalEntries)
     void bridge.getHistory().then((h) => {
       setMessages(h)
       const last = [...h].reverse().find((m) => m.role === 'lilith')
@@ -84,6 +89,19 @@ export function App({ panel = false }: { panel?: boolean }) {
         case 'approval':
           setApprovals((a) => [...a, event.request])
           setMood('curious')
+          break
+        case 'terminal-start':
+          setTerminalEntries((list) => [...list.filter((e) => e.id !== event.entry.id), event.entry].slice(-60))
+          if (event.entry.by === 'lilith') setTerminalOpen((o) => o || 'lilith')
+          break
+        case 'terminal-output':
+          setTerminalEntries((list) => list.map((e) => (e.id === event.id ? { ...e, output: (e.output + event.text).slice(-200_000) } : e)))
+          break
+        case 'terminal-end':
+          setTerminalEntries((list) => list.map((e) => (e.id === event.id ? { ...e, running: false, exitCode: event.exitCode, endedAt: event.endedAt, note: event.note } : e)))
+          break
+        case 'terminal-clear':
+          setTerminalEntries((list) => list.filter((e) => e.running))
           break
         case 'error':
           setError(cleanError(event.message))
@@ -196,6 +214,9 @@ export function App({ panel = false }: { panel?: boolean }) {
     status.voice.stt === 'unavailable' ? (status.voice.sttError ?? "Listening isn't available on this Mac.") : live ? 'Lilith is answering. Wait for her, or press Stop.' : null
   const moodLabel = asleep ? 'asleep' : activity === 'thinking' ? 'thinking' : activity === 'listening' ? 'listening' : mood
   const shownMood = asleep ? 'neutral' : mood
+  const terminalRunning = terminalEntries.some((e) => e.running)
+  const activePath = status.projects.find((p) => p.id === status.activeProjectId)?.path
+  const where = activePath ? activePath.replace(/^\/Users\/[^/]+/, '~') : '~'
 
   // Click her drawing to talk, or to stop her talking; right-click for the menu.
   const onPresenceClick = (e: MouseEvent) => {
@@ -218,6 +239,18 @@ export function App({ panel = false }: { panel?: boolean }) {
         <div className="topbar-right">
           {isPreview && <span className="preview-flag">Design preview</span>}
           <ProjectsMenu status={status} disabled={asleep} onStatus={setStatus} onError={(m) => setError(cleanError(m))} />
+          <button
+            className={`terminal-toggle ${terminalOpen ? 'on' : ''} ${terminalRunning ? 'busy' : ''}`}
+            onClick={() => setTerminalOpen((o) => (o ? false : 'you'))}
+            aria-pressed={!!terminalOpen}
+            aria-label={terminalRunning ? 'Terminal (a command is running)' : 'Terminal'}
+            title={terminalRunning ? 'Terminal: a command is running' : 'Terminal'}
+            disabled={asleep}
+          >
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M4.5 6.5 8 10l-3.5 3.5M10 14h5.5" />
+            </svg>
+          </button>
           <MoonMeter spend={status.spend} />
           <button className="quiet-button" onClick={() => setSettingsOpen((o) => !o)} aria-expanded={settingsOpen}>
             Settings
@@ -244,6 +277,17 @@ export function App({ panel = false }: { panel?: boolean }) {
 
       <section className="conversation" aria-label="Conversation">
         {asleep ? <SetupGuide onStatus={setStatus} onError={setError} /> : <Transcript messages={messages} live={live} thinking={!!live && !live.text} />}
+        {terminalOpen && !asleep && (
+          <TerminalPanel
+            entries={terminalEntries}
+            where={where}
+            focus={terminalOpen === 'you'}
+            onRun={(command) => void bridge.runCommand(command)}
+            onKill={(id) => void bridge.killCommand(id)}
+            onClear={() => void bridge.clearTerminal()}
+            onClose={() => setTerminalOpen(false)}
+          />
+        )}
         {error && (
           <div className="error-line" role="alert">
             <p>{error}</p>

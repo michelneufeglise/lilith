@@ -180,11 +180,33 @@ export interface ToolActivity {
   status: 'running' | 'done' | 'denied'
 }
 
+/** Who ran a command in the terminal. */
+export type TerminalRunner = 'lilith' | 'you'
+
+export interface TerminalEntry {
+  id: string
+  command: string
+  cwd: string
+  /** The folder, short (e.g. ~/code/garden-planner). */
+  cwdLabel: string
+  by: TerminalRunner
+  startedAt: number
+  endedAt?: number
+  /** Everything it printed (stdout and stderr together), colours removed. */
+  output: string
+  exitCode: number | null
+  running: boolean
+  /** Why it ended early: a timeout, or it was stopped. */
+  note?: string
+}
+
 export interface ApprovalRequest {
   id: string
   toolName: string
   serverName?: string
   input: Record<string, unknown>
+  /** For commands: the folder it will run in (e.g. ~/code/garden-planner). */
+  where?: string
 }
 
 export interface MemoryStats {
@@ -248,6 +270,10 @@ export type LilithEvent =
   | { type: 'turn-end'; messageId: string; text: string; mood: Mood; stopped?: boolean; model?: string }
   | { type: 'tool'; activity: ToolActivity }
   | { type: 'approval'; request: ApprovalRequest }
+  | { type: 'terminal-start'; entry: TerminalEntry }
+  | { type: 'terminal-output'; id: string; text: string }
+  | { type: 'terminal-end'; id: string; exitCode: number | null; endedAt: number; note?: string }
+  | { type: 'terminal-clear' }
   | { type: 'error'; message: string }
   | { type: 'history'; messages: ChatMessage[] }
   | { type: 'voice-status'; voice: VoiceStatus }
@@ -288,6 +314,12 @@ export interface LilithBridge {
   switchProject(id: string | null): Promise<AppStatus>
   /** Forgets a project (its folder is left alone). */
   removeProject(id: string): Promise<AppStatus>
+  /** The terminal's commands so far (this run of the app). */
+  getTerminal(): Promise<TerminalEntry[]>
+  /** Runs a command you typed, in the current project (or your home folder). */
+  runCommand(command: string): Promise<void>
+  killCommand(id: string): Promise<void>
+  clearTerminal(): Promise<void>
   newConversation(): Promise<AppStatus>
   answerApproval(id: string, allow: boolean): Promise<void>
   setApiKey(key: string): Promise<AppStatus>

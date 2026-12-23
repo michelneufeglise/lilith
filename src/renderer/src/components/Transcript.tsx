@@ -17,7 +17,10 @@ function describeTool(name: string): string {
     Glob: 'Looked through the folder',
     Grep: 'Searched the files',
     Write: 'Wrote a file',
-    Edit: 'Changed a file'
+    Edit: 'Changed a file',
+    'mac · run command': 'Ran a command in the terminal',
+    'mac · read terminal': 'Read the terminal',
+    'mac · show changes': 'Opened the changes in VS Code'
   }
   if (name.startsWith('fallback:')) return `Opus couldn't answer (${name.slice(9).replace(/\.$/, '')}), so her local model is answering`
   return known[name] ?? `Used ${name}`
