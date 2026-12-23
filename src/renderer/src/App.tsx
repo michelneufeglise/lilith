@@ -7,6 +7,7 @@ import { MoonMeter } from './components/MoonMeter'
 import { ProjectsMenu } from './components/ProjectsMenu'
 import { SettingsPanel } from './components/SettingsPanel'
 import { SetupGuide } from './components/SetupGuide'
+import { SetupWizard } from './components/SetupWizard'
 import { Stage } from './components/Stage'
 import { Transcript } from './components/Transcript'
 import type { Activity } from './stage/moods'
@@ -77,7 +78,7 @@ export function App({ panel = false }: { panel?: boolean }) {
         case 'turn-end':
           setLive(null)
           setMood(event.mood)
-          if (event.text) setMessages((m) => [...m, { id: event.messageId, role: 'lilith', text: event.text, mood: event.mood, at: Date.now(), stopped: event.stopped }])
+          if (event.text) setMessages((m) => [...m, { id: event.messageId, role: 'lilith', text: event.text, mood: event.mood, at: Date.now(), stopped: event.stopped, model: event.model }])
           setApprovals([])
           break
         case 'approval':
@@ -178,7 +179,7 @@ export function App({ panel = false }: { panel?: boolean }) {
 
   if (!status) return <div className="app loading" />
 
-  const asleep = !status.hasApiKey
+  const asleep = !status.canAnswer
   const { listen, heard, speaking } = voice
   const activity: Activity = asleep
     ? 'asleep'
@@ -273,6 +274,8 @@ export function App({ panel = false }: { panel?: boolean }) {
       </section>
 
       {panel && <TellTakeover activity={activity} mood={shownMood} getLevel={getLevel} />}
+
+      {!status.settings.setupDone && <SetupWizard status={status} onStatus={setStatus} onError={(m) => setError(cleanError(m))} />}
 
       {settingsOpen && (
         <SettingsPanel

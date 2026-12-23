@@ -3,8 +3,9 @@ import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import type { AppStatus, GraphStatus, LilithEvent, MemoryStats, Presence, Settings, VoiceCommand, VoiceState } from '@shared/types'
+import type { AppStatus, GraphStatus, LocalStatus, LilithEvent, MemoryStats, Presence, Settings, VoiceCommand, VoiceState } from '@shared/types'
 import { Brain, MODEL } from './brain'
+import { localStatus } from './local-model'
 import { KnowledgeGraph, readGraphConfig } from './graph/graph'
 import { Reflector } from './graph/reflect'
 import { ensureMcpConfig } from './mcp-config'
@@ -80,6 +81,11 @@ let memoryStats: MemoryStats = { facts: 0, episodes: 0, embeddingsOk: false }
 const memory = new MemoryStore(pathIn('memory'))
 const graph = new KnowledgeGraph(readGraphConfig(pathIn('neo4j.json')))
 let graphStatus: GraphStatus = { ok: false, entities: 0, relations: 0, traits: 0, conversations: 0 }
+let localState: LocalStatus = { running: false, models: [] }
+
+async function refreshLocal(fresh = false): Promise<void> {
+  localState = await localStatus(fresh)
+}
 
 const emit = (event: LilithEvent) => {
   if (SMOKE) {
@@ -139,8 +145,11 @@ const voice = new Voice(emit, (chunk) => {
 
 function status(): AppStatus {
   const settings = loadSettings()
+  const hasApiKey = Boolean(loadApiKey())
   return {
-    hasApiKey: Boolean(loadApiKey()),
+    hasApiKey,
+    canAnswer: hasApiKey || (settings.localMode !== 'off' && Boolean(settings.localModel)),
+    local: localState,
     busy: brain.busy,
     sessionId: brain.currentSessionId,
     model: MODEL,
@@ -156,7 +165,7 @@ function status(): AppStatus {
 }
 
 async function pushStatus(): Promise<void> {
-  if (!brain.busy) await Promise.all([refreshMemoryStats(), refreshGraphStats()])
+  if (!brain.busy) await Promise.all([refreshMemoryStats(), refreshGraphStats(), refreshLocal()])
   emit({ type: 'status', status: status() })
 }
 
@@ -421,7 +430,7 @@ function updateTray(): void {
 
 function registerIpc(): void {
   ipcMain.handle('lilith:getStatus', async () => {
-    await Promise.all([refreshMemoryStats(), refreshGraphStats()])
+    await Promise.all([refreshMemoryStats(), refreshGraphStats(), refreshLocal(true)])
     return status()
   })
   ipcMain.handle('lilith:getHistory', () => loadHistory())
@@ -495,6 +504,8 @@ function registerIpc(): void {
     if (before.userName !== after.userName && graph.available) await graph.open(after.userName).catch(() => undefined)
     if (before.speakReplies === 'never' && after.speakReplies !== 'never') voice.warm()
     if (before.showSphere !== after.showSphere) setSphereVisible(after.showSphere)
+    // Every window follows (e.g. the setup wizard closes everywhere once it's done).
+    emit({ type: 'status', status: status() })
     return status()
   })
   ipcMain.handle('lilith:openGraph', async () => {
@@ -576,6 +587,9 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   if (typeof patch.showSphere === 'boolean') out.showSphere = patch.showSphere
   if (typeof patch.galaxyTakeover === 'boolean') out.galaxyTakeover = patch.galaxyTakeover
   if (typeof patch.showChangesInCode === 'boolean') out.showChangesInCode = patch.showChangesInCode
+  if (typeof patch.localModel === 'string' && /^[\w./:@+-]{0,120}$/.test(patch.localModel)) out.localModel = patch.localModel
+  if (patch.localMode && ['off', 'fallback', 'always'].includes(patch.localMode)) out.localMode = patch.localMode
+  if (typeof patch.setupDone === 'boolean') out.setupDone = patch.setupDone
   return out
 }
 

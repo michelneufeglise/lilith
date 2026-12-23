@@ -76,3 +76,11 @@ export function parseMood(text: string): { mood: (typeof MOODS)[number]; body: s
   if (/^\s*\[(m(o(o(d(:[a-z]*)?)?)?)?)?$/i.test(text)) return { mood: 'neutral', body: '', complete: false }
   return { mood: 'neutral', body: text, complete: true }
 }
+
+/** Added to her prompt when a local model answers instead of Opus. */
+export function localNote(model: string): string {
+  return `# Right now
+- You are running as a smaller local model (${model}) on your person's Mac, without tools: you can't search the web, save or look up memories, change the graph, open apps or links, play music or read files beyond what is pasted into the message. If something needs those, say so briefly and offer to do it when you're back on your full mind.
+- Memories and knowledge-graph facts still come in the <context> block; use them.
+- Keep the mood tag at the very start, exactly like [mood:happy], and keep your answers short.`
+}

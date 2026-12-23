@@ -102,10 +102,30 @@ export interface Settings {
   galaxyTakeover: boolean
   /** Open the project and its changed files in Visual Studio Code whenever she changes a file. */
   showChangesInCode: boolean
+  /** Her local Ollama model (e.g. "gemma4:12b"), or '' for none. */
+  localModel: string
+  /** When the local model answers: never, only when Opus can't, or always. */
+  localMode: LocalMode
+  /** The setup wizard has been finished (or skipped). */
+  setupDone: boolean
+}
+
+/** off: Opus only. fallback: Opus, and the local model when Opus can't answer. always: the local model only. */
+export type LocalMode = 'off' | 'fallback' | 'always'
+
+/** What Lilith knows about Ollama on this Mac. */
+export interface LocalStatus {
+  /** Ollama is running and answering. */
+  running: boolean
+  /** Models installed in Ollama that can chat (embedding models left out). */
+  models: string[]
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   showChangesInCode: true,
+  localModel: '',
+  localMode: 'fallback',
+  setupDone: false,
   effort: 'low',
   monthlyBudgetUsd: 90,
   idleResetHours: 6,
@@ -137,6 +157,8 @@ export interface ChatMessage {
   attachments?: Attachment[]
   /** You stopped her before she finished this reply. */
   stopped?: boolean
+  /** The local model that wrote this reply, when it wasn't Opus. */
+  model?: string
 }
 
 /** A file on your Mac attached to a message; she reads it with her Read tool. */
@@ -201,6 +223,9 @@ export interface GraphStatus {
 
 export interface AppStatus {
   hasApiKey: boolean
+  /** She can answer: an API key, or a local model she may use. */
+  canAnswer: boolean
+  local: LocalStatus
   busy: boolean
   sessionId: string | null
   model: string
@@ -220,7 +245,7 @@ export type LilithEvent =
   | { type: 'status'; status: AppStatus }
   | { type: 'turn-start'; messageId: string }
   | { type: 'text-delta'; messageId: string; text: string }
-  | { type: 'turn-end'; messageId: string; text: string; mood: Mood; stopped?: boolean }
+  | { type: 'turn-end'; messageId: string; text: string; mood: Mood; stopped?: boolean; model?: string }
   | { type: 'tool'; activity: ToolActivity }
   | { type: 'approval'; request: ApprovalRequest }
   | { type: 'error'; message: string }

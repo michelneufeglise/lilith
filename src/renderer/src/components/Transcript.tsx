@@ -19,6 +19,7 @@ function describeTool(name: string): string {
     Write: 'Wrote a file',
     Edit: 'Changed a file'
   }
+  if (name.startsWith('fallback:')) return `Opus couldn't answer (${name.slice(9).replace(/\.$/, '')}), so her local model is answering`
   return known[name] ?? `Used ${name}`
 }
 
@@ -62,6 +63,7 @@ export function Transcript({ messages, live, thinking }: Props) {
           <div key={m.id} className="lilith-line">
             <Markdown text={m.text} />
             {m.stopped && <p className="stopped-note">You stopped her here.</p>}
+            {m.model && <p className="local-note">Answered locally by {m.model}</p>}
           </div>
         )
       )}

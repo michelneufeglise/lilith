@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { KOKORO_VOICES, type AppStatus, type Effort, type Settings, type SpeakReplies, type VoiceStatus } from '@shared/types'
 import { bridge } from '../bridge'
 import { ApiKeyForm } from './SetupGuide'
+import { LocalModelPicker } from './LocalModelPicker'
 
 interface Props {
   status: AppStatus
@@ -11,22 +12,22 @@ interface Props {
   onError: (message: string) => void
 }
 
-const EFFORTS: { value: Effort; label: string; hint: string }[] = [
+export const EFFORTS: { value: Effort; label: string; hint: string }[] = [
   { value: 'low', label: 'Light', hint: 'Quick and cheapest. Right for everyday chat.' },
   { value: 'medium', label: 'Balanced', hint: 'More careful on harder questions.' },
   { value: 'high', label: 'Deep', hint: 'Thinks longest. Uses credits fastest.' }
 ]
 
-const SPEAK: { value: SpeakReplies; label: string; hint: string }[] = [
+export const SPEAK: { value: SpeakReplies; label: string; hint: string }[] = [
   { value: 'voice', label: 'When I talk', hint: 'She answers out loud when you spoke to her, and quietly when you typed.' },
   { value: 'always', label: 'Always', hint: 'She reads every reply aloud.' },
   { value: 'never', label: 'Never', hint: 'Replies stay on screen only.' }
 ]
 
 /** Languages to offer before the recognizer has reported its own list. */
-const FALLBACK_LOCALES = ['en-US', 'en-GB', 'nl-NL', 'de-DE', 'fr-FR', 'es-ES', 'it-IT']
+export const FALLBACK_LOCALES = ['en-US', 'en-GB', 'nl-NL', 'de-DE', 'fr-FR', 'es-ES', 'it-IT']
 
-const languageName = (tag: string): string => {
+export const languageName = (tag: string): string => {
   try {
     return new Intl.DisplayNames(undefined, { type: 'language' }).of(tag) ?? tag
   } catch {
@@ -270,6 +271,11 @@ export function SettingsPanel({ status, onClose, onStatus, onAvatarChosen, onErr
       </section>
 
       <section>
+        <h3>Local model</h3>
+        <LocalModelPicker status={status} update={(patch) => void update(patch)} />
+      </section>
+
+      <section>
         <h3>Claude API key</h3>
         {status.hasApiKey ? (
           <>
@@ -281,6 +287,13 @@ export function SettingsPanel({ status, onClose, onStatus, onAvatarChosen, onErr
         ) : (
           <ApiKeyForm onStatus={onStatus} onError={onError} />
         )}
+      </section>
+
+      <section>
+        <h3>Setup</h3>
+        <button className="quiet-button wide" onClick={() => void update({ setupDone: false }).then(onClose)}>
+          Run the setup wizard again
+        </button>
       </section>
     </aside>
   )

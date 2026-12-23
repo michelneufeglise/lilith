@@ -9,17 +9,18 @@ import { query, type Options, type Query, type SDKMessage, type SDKUserMessage }
 import { randomUUID } from 'node:crypto'
 import { statSync } from 'node:fs'
 import { basename, isAbsolute, resolve, sep } from 'node:path'
-import type { ApprovalRequest, Attachment, LilithEvent, Mood, Project } from '@shared/types'
+import type { ApprovalRequest, Attachment, ChatMessage, LilithEvent, Mood, Project } from '@shared/types'
 import { claudeExecutable, isolatedEnv, workspaceDir } from './claude-env'
 import type { KnowledgeGraph } from './graph/graph'
 import type { Reflector } from './graph/reflect'
 import { GRAPH_TOOL_NAMES, createGraphServer } from './graph/tools'
 import { MAC_TOOL_NAMES, createMacServer } from './mac/tools'
 import { showChangesInCode } from './mac/vscode'
+import { answerLocally } from './local-model'
 import { loadMcpConfig, type LoadedMcp } from './mcp-config'
 import { MEMORY_TOOL_NAMES, createMemoryServer } from './memory/tools'
 import type { MemoryStore } from './memory/store'
-import { buildPersona, buildTurnContext, parseMood } from './persona'
+import { buildPersona, buildTurnContext, localNote, parseMood } from './persona'
 import {
   activeProject,
   addSpend,
@@ -93,6 +94,13 @@ interface Turn {
   stopped: boolean
   /** Write and Edit calls in flight: tool-use id → the file they change. */
   edits: Map<string, string>
+  /** What the local model needs if it has to answer instead. */
+  prompt: string
+  attachments: Attachment[]
+  history: ChatMessage[]
+  /** The local model answering this turn (set once it takes over). */
+  localModel?: string
+  localAbort?: AbortController
 }
 
 export class Brain {
@@ -143,6 +151,7 @@ export class Brain {
   /** Stop the running session (if any). The next send starts or resumes one. */
   async stop(): Promise<void> {
     this.generation++
+    this.turn?.localAbort?.abort()
     for (const resolve of this.approvals.values()) resolve(false)
     this.approvals.clear()
     this.input?.close()
@@ -191,6 +200,10 @@ export class Brain {
     turn.stopped = true
     for (const resolve of this.approvals.values()) resolve(false)
     this.approvals.clear()
+    if (turn.localAbort) {
+      turn.localAbort.abort()
+      return
+    }
     if (this.q) await this.q.interrupt().catch(() => undefined)
     // If the session doesn't confirm in time, end the turn ourselves.
     setTimeout(() => {
@@ -210,13 +223,19 @@ export class Brain {
     if (this.turn) throw new Error('Lilith is still answering. Wait a moment or press stop.')
 
     const apiKey = loadApiKey()
-    if (!apiKey) throw new Error('Add your Claude Console API key in Settings first.')
-
     const settings = loadSettings()
     const spend = getSpend(settings.monthlyBudgetUsd)
-    if (spend.spentUsd >= spend.budgetUsd) {
-      throw new Error(`This month's budget of $${spend.budgetUsd.toFixed(2)} is used up. Raise it in Settings if you want to continue.`)
-    }
+    const local = settings.localModel && settings.localMode !== 'off' ? settings.localModel : null
+    // Why Opus can't take this message, if it can't.
+    const opusBlocked =
+      settings.localMode === 'always' && local
+        ? 'always'
+        : !apiKey
+          ? 'Add your Claude Console API key in Settings first.'
+          : spend.spentUsd >= spend.budgetUsd
+            ? `This month's budget of $${spend.budgetUsd.toFixed(2)} is used up. Raise it in Settings if you want to continue.`
+            : null
+    if (opusBlocked && !local) throw new Error(opusBlocked)
 
     // Long idle: start a fresh conversation (cheaper context); memory carries over.
     const state = loadSessionState()
@@ -225,20 +244,28 @@ export class Brain {
     }
 
     const messageId = randomUUID()
+    const history = loadHistory()
     const userMessage = { id: randomUUID(), role: 'user' as const, text: userText, at: Date.now(), ...(attachments.length ? { attachments } : {}) }
     appendHistory(userMessage)
     this.emit({ type: 'user-message', message: userMessage })
-    this.turn = { messageId, userText, raw: '', toolNames: new Map(), errored: false, stopped: false, edits: new Map() }
+    this.turn = { messageId, userText, raw: '', toolNames: new Map(), errored: false, stopped: false, edits: new Map(), prompt: userText, attachments, history }
     for (const a of attachments) this.attached.add(resolve(a.path))
     this.emit({ type: 'turn-start', messageId })
     this.onStatusChange()
 
+    const context = await this.buildContext(userText)
+    this.turn.prompt = `${context}\n\n${userText}`
+    if (opusBlocked && local) {
+      if (!this.character) await this.refreshCharacter()
+      void this.answerWithLocal(this.turn, local, opusBlocked === 'always' ? null : opusBlocked)
+      return
+    }
+
     try {
       if (!this.q) {
         if (!this.character) await this.refreshCharacter()
-        this.startSession(apiKey)
+        this.startSession(apiKey!)
       }
-      const context = await this.buildContext(userText)
       this.input!.push({
         type: 'user',
         parent_tool_use_id: null,
@@ -246,8 +273,56 @@ export class Brain {
       })
       saveSessionState({ sessionId: this.sessionId, lastActiveAt: Date.now() })
     } catch (err) {
+      if (this.fallBack(err)) return
       this.finishTurn('', 'concerned')
       throw err
+    }
+  }
+
+  /** Opus couldn't answer and nothing was written yet: let the local model take over, if one is set up. */
+  private fallBack(reason: unknown): boolean {
+    const turn = this.turn
+    const settings = loadSettings()
+    if (!turn || turn.stopped || turn.localModel || turn.raw.trim() || settings.localMode === 'off' || !settings.localModel) return false
+    void this.answerWithLocal(turn, settings.localModel, friendlyError(reason))
+    return true
+  }
+
+  /** The local model answers this turn. `why` is why Opus didn't (shown while she answers), or null when you chose it. */
+  private async answerWithLocal(turn: Turn, model: string, why: string | null): Promise<void> {
+    turn.localModel = model
+    turn.localAbort = new AbortController()
+    turn.raw = ''
+    if (why) this.emit({ type: 'tool', activity: { id: `fallback-${turn.messageId}`, name: `fallback:${why}`, status: 'done' } })
+    const system = `${buildPersona(loadSettings().userName, this.character, null, loadProjects().projects)}\n\n${localNote(model)}`
+    try {
+      const reply = await answerLocally({
+        model,
+        system,
+        history: turn.history,
+        prompt: turn.prompt,
+        attachments: turn.attachments,
+        signal: turn.localAbort.signal,
+        onText: (text) => {
+          if (this.turn !== turn) return
+          turn.raw = text
+          const parsed = parseMood(text)
+          if (parsed.complete) this.emit({ type: 'text-delta', messageId: turn.messageId, text: parsed.body })
+        }
+      })
+      if (this.turn !== turn) return
+      turn.raw = reply
+      const { mood, body } = parseMood(reply)
+      this.finishTurn(body, mood)
+    } catch (err) {
+      if (this.turn !== turn) return
+      if (turn.stopped) {
+        const { mood, body } = parseMood(turn.raw)
+        this.finishTurn(body, mood)
+        return
+      }
+      this.emit({ type: 'error', message: err instanceof Error ? err.message : String(err) })
+      this.finishTurn(parseMood(turn.raw).body, 'concerned')
     }
   }
 
@@ -351,13 +426,13 @@ export class Brain {
       }
     } catch (err) {
       if (generation !== this.generation) return
-      if (!this.turn?.stopped) this.emit({ type: 'error', message: friendlyError(err) })
+      if (!this.turn?.stopped && !this.turn?.localModel && !this.fallBack(err)) this.emit({ type: 'error', message: friendlyError(err) })
     }
     if (generation === this.generation) {
       // Session ended on its own (error or budget); the next send starts a new process.
       this.q = null
       this.input = null
-      if (this.turn) this.finishTurn(this.turn.raw || '', 'concerned')
+      if (this.turn && !this.turn.localModel) this.finishTurn(this.turn.raw || '', 'concerned')
     }
   }
 
@@ -386,8 +461,9 @@ export class Brain {
 
       case 'assistant': {
         if (!this.turn || msg.parent_tool_use_id) return
-        if (msg.error && this.turn.stopped) return
+        if (msg.error && (this.turn.stopped || this.turn.localModel)) return
         if (msg.error) {
+          if (this.fallBack(API_ERRORS[msg.error] ?? textOf(msg.message.content) ?? msg.error)) return
           this.turn.errored = true
           this.emit({ type: 'error', message: friendlyError(API_ERRORS[msg.error] ?? textOf(msg.message.content) ?? msg.error) })
           return
@@ -425,6 +501,7 @@ export class Brain {
           addSpend(msg.total_cost_usd - this.lastCostTotal)
           this.lastCostTotal = msg.total_cost_usd
         }
+        if (this.turn?.localModel) return // the local model is answering this one
         if (this.turn?.stopped) {
           const { mood, body } = parseMood(this.turn.raw)
           this.finishTurn(body, mood)
@@ -436,6 +513,7 @@ export class Brain {
             msg.subtype === 'error_max_budget_usd'
               ? "This month's budget is used up, so I stopped. You can raise it in Settings."
               : (msg.errors?.join('\n') || 'Something went wrong while answering.')
+          if (!alreadyReported && this.fallBack(reason)) return
           if (!alreadyReported) this.emit({ type: 'error', message: friendlyError(reason) })
         } else if (msg.is_error) {
           if (!alreadyReported) this.emit({ type: 'error', message: friendlyError(msg.result || 'Something went wrong while answering.') })
@@ -468,13 +546,14 @@ export class Brain {
     this.turn = null
     const text = body.trim()
     const stopped = turn.stopped || undefined
+    const model = turn.localModel
     if (text) {
-      appendHistory({ id: turn.messageId, role: 'lilith', text, mood, at: Date.now(), stopped })
-      const sessionId = this.sessionId
+      appendHistory({ id: turn.messageId, role: 'lilith', text, mood, at: Date.now(), stopped, model })
+      const sessionId = this.sessionId ?? (model ? 'local' : null)
       if (sessionId) void this.memory.recordEpisode(sessionId, turn.userText, text).catch(() => undefined)
     }
     saveSessionState({ sessionId: this.sessionId, lastActiveAt: Date.now() })
-    this.emit({ type: 'turn-end', messageId: turn.messageId, text, mood, stopped })
+    this.emit({ type: 'turn-end', messageId: turn.messageId, text, mood, stopped, model })
     this.onStatusChange()
   }
 }

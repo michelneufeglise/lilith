@@ -20,11 +20,13 @@ function createPreviewBridge(): LilithBridge {
   const params = new URLSearchParams(location.search)
   let status: AppStatus = {
     hasApiKey: params.get('setup') !== '1',
+    canAnswer: params.get('setup') !== '1' || params.get('local') === '1',
+    local: { running: true, models: ['gemma4:12b', 'qwen3.6:35b-a3b', 'qwen3:4b-instruct-2507-q4_K_M'] },
     busy: false,
     sessionId: 'preview',
     model: 'claude-opus-5-5',
     spend: { month: '2026-12', spentUsd: 23.4, budgetUsd: 90 },
-    settings: { ...DEFAULT_SETTINGS, userName: 'Alex' },
+    settings: { ...DEFAULT_SETTINGS, userName: 'Alex', localModel: params.get('setup') === '1' && params.get('local') !== '1' ? '' : 'gemma4:12b', setupDone: params.get('wizard') !== '1' && params.get('setup') !== '1' },
     memory: { facts: 14, episodes: 62, embeddingsOk: true },
     mcpServers: [{ name: 'filesystem', enabled: false, autoApprove: ['read_text_file'] }],
     graph: { ok: true, entities: 38, relations: 61, traits: 7, conversations: 12 },
@@ -129,9 +131,14 @@ function createPreviewBridge(): LilithBridge {
       return status
     },
     answerApproval: async () => undefined,
-    setApiKey: async () => (status = { ...status, hasApiKey: true }),
+    setApiKey: async () => (status = { ...status, hasApiKey: true, canAnswer: true }),
     clearApiKey: async () => (status = { ...status, hasApiKey: false }),
-    updateSettings: async (patch) => (status = { ...status, settings: { ...status.settings, ...patch } }),
+    updateSettings: async (patch) => {
+      const settings = { ...status.settings, ...patch }
+      status = { ...status, settings, canAnswer: status.hasApiKey || (settings.localMode !== 'off' && !!settings.localModel) }
+      emit({ type: 'status', status })
+      return status
+    },
     openMcpConfig: async () => undefined,
     openGraph: async () => status,
     reloadMcpConfig: async () => status,

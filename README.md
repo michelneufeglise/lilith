@@ -19,6 +19,7 @@ The full conversation window, from the menu bar:
 | Thinking: Claude Opus 5.5 via the Claude Agent SDK | Anthropic API | Your Max plan's included API credits |
 | Memory: LanceDB vector database with `facts` and `episodes` tables | `~/Library/Application Support/Lilith/memory` | Free |
 | Embeddings: Ollama `nomic-embed-text` | Your Mac | Free |
+| Her local mind (optional): any Ollama chat model you pick, e.g. `gemma4:12b` | Your Mac | Free |
 | Knowledge graph and her character: Neo4j Community (Homebrew service, local only) | `bolt://127.0.0.1:7687` | Free |
 | Reflection after each conversation (how she grows) | Anthropic API | About a cent or two per conversation |
 | Her voice: Kokoro-82M (open source, Apache 2.0) via `kokoro-js`, in its own process | Your Mac | Free |
@@ -55,6 +56,12 @@ Her memory is searched with a small embedding model that runs on your Mac.
 brew install ollama
 brew services start ollama
 ollama pull nomic-embed-text
+```
+
+Optionally pull a chat model too, for her local mind (see "Local model" below). Pick one that fits your Mac's memory, for example:
+
+```bash
+ollama pull gemma4:12b
 ```
 
 ### 3. Thinking: an API key
@@ -112,7 +119,7 @@ Open `dist/Lilith-<version>.dmg` and drag Lilith to Applications. She is ad-hoc 
 
 ### 6. First launch
 
-- Paste your API key when she asks.
+- A short setup wizard walks you through everything: your name, your API key, how hard she thinks and her monthly budget, her local model, her voice and language, where she lives on screen, and projects with VS Code. Each choice is saved as you make it; skip it and the defaults apply. Settings › Run the setup wizard again brings it back.
 - macOS asks once for the microphone and speech recognition, and the first time she plays Spotify or dims it while you talk, whether she may control Spotify.
 - The first time she speaks, her voice model (about 90 MB) downloads from Hugging Face into `~/Library/Application Support/Lilith/models`. After that her voice works offline.
 - Settings (the menu bar icon › Settings) sets her monthly budget, voice, language and which drawing she shows while busy.
@@ -126,6 +133,7 @@ Open `dist/Lilith-<version>.dmg` and drag Lilith to Applications. She is ad-hoc 
 - **Files.** Click the paperclip or drop files anywhere on her (text, code, images, PDFs, up to 10 at a time and 50 MB each). She reads them with her Read tool before answering, and can read them again later in the same conversation without asking.
 - **Projects.** The folder button in the top bar picks a project folder to work on together. She can look around in it freely (Read, Glob, Grep) and change files there (Write, Edit), asking you before every change. Each project keeps its own conversation; "Just us" is your everyday one. Removing a project from the list leaves the folder alone.
 - **Following along in VS Code.** In a project, every change she makes brings Visual Studio Code forward with the project folder and every file git sees as changed or new open in a tab, the one she just changed in front. Ask her to "show me the changes in garden-planner" to open any project's changes yourself. Turn it off in Settings › Projects.
+- **Local model.** Pick an Ollama chat model in the wizard or Settings › Local model, and when it answers: *When Opus can't* (the default: if the credits run out, the budget is used up, the key is missing or Anthropic can't be reached, her local model answers instead), *Always* (everything stays on your Mac, free) or *Never*. Her local mind gets her persona, her character, your memories and the knowledge graph, and the last few turns of the conversation, so she is still herself. It is smaller than Opus and has no tools: no web, no saving memories, no projects, no Spotify. It can read text files you attach, and see images if the model has vision. Replies from it are marked "Answered locally by …". Conversations are never used to train it.
 - **Memory.** Lilith saves durable facts herself (`remember`), and every exchange is stored as an episode. Before each message, the most relevant memories are looked up locally and handed to her, so she just knows. Ask "what do you remember about me?" or "forget that".
 - **Knowledge graph.** She links the people, places, projects and interests in your life (`connect`, `explore`, `disconnect`), and the people and things you mention are looked up in the graph before each message. Facts go in memory, relationships in the graph.
 - **Her character grows.** When a conversation ends (New conversation, or the idle reset), she reflects on it in one small, cheap call: her traits (warmth, curiosity, wit, directness, playfulness, patience, and new ones she discovers) shift by a few hundredths at most, she forms opinions, keeps moments that mattered, writes a diary line, and grows more familiar with you. This is stored in the graph and shapes how she talks from then on. Settings › Her mind shows how far she has come.
@@ -151,7 +159,7 @@ npm run test:stt -- some-16khz-mono.wav en-US   # speech helper on a recording
 npm run build
 ```
 
-- **Design preview without Electron:** `npm run build`, then serve `out/renderer` and open it in a browser. A mock bridge fills in sample data; add `?setup=1` to see first-run setup.
+- **Design preview without Electron:** `npm run build`, then serve `out/renderer` and open it in a browser. A mock bridge fills in sample data; add `?setup=1` to see first-run setup, or `?wizard=1` to see the setup wizard.
 - **Smoke test:** this sends one message and quits. A fake key costs nothing.
   ```bash
   LILITH_DATA_DIR=/tmp/lilith-test LILITH_ANTHROPIC_API_KEY=sk-ant-fake LILITH_SMOKE="hi" npx electron-vite preview
